@@ -17,6 +17,7 @@ A demo application can be found in the `tools` folder.
 - Journaline pages and menus
 - Full and fast scanning
 - Ensemble, service and component discovery
+- Primary and secondary programme audio selection over D-Bus
 - SPI service information and program schedules
 - Automatic SPI reception alongside audio
 - Persistent ensemble and station database

@@ -9,6 +9,7 @@
 #include <libusb-1.0/libusb.h>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -224,6 +225,8 @@ public:
 
     FICDecoder::Service get_service() const;
 
+    uint8_t get_audio_component() const;
+
 #if DAB_ENABLE_AUDIO
     std::string get_audio_pipe() const;
 
@@ -372,6 +375,8 @@ public:
     bool set_ensemble(const std::string &ensemble);
 
     bool set_service(uint16_t service_id);
+
+    bool set_audio_component(uint16_t service_id, uint8_t component_id);
 
 #if DAB_ENABLE_DATA_APPLICATIONS
     bool set_data_service(uint32_t service_id, bool data_service, uint8_t component_id, uint16_t application_type);
@@ -539,6 +544,8 @@ private:
 #endif
 
     uint16_t current_service_id = 0;
+    uint8_t current_audio_component = 0xFF;
+    FICDecoder::Service current_audio_service;
     uint64_t current_data_component_key = 0;
     uint16_t current_data_application = 0;
     uint64_t pending_spi_component_key = 0;
@@ -593,7 +600,9 @@ private:
     size_t scan_channels_checked = 0;
     uint32_t scan_saved_frequency = 0;
     uint16_t scan_saved_service_id = 0;
+    uint8_t scan_saved_audio_component = 0xFF;
     uint16_t scan_restore_service_id = 0;
+    uint8_t scan_restore_audio_component = 0xFF;
     std::chrono::steady_clock::time_point scan_frequency_started;
     std::chrono::steady_clock::time_point scan_ensemble_seen;
     std::chrono::steady_clock::time_point scan_last_service_change;
@@ -614,6 +623,7 @@ private:
     AudioCodec audio_statistics_codec = AudioCodec::None;
     uint32_t audio_statistics_frequency = 0;
     uint16_t audio_statistics_service_id = 0;
+    uint8_t audio_statistics_component = 0xFF;
 
     void update_audio_statistics();
 #endif
@@ -738,6 +748,8 @@ private:
 #endif
 
     void notify_property_changes(std::initializer_list<std::string_view> properties) const;
+
+    bool select_audio_service(uint16_t service_id, std::optional<uint8_t> component_id);
 
 #if DAB_ENABLE_DATA_APPLICATIONS
     bool select_data_service(uint32_t service_id, bool data_service, uint8_t component_id, uint16_t application_type, bool automatic);

@@ -185,6 +185,20 @@ FICDecoder::Statistics FICDecoder::get_statistics() const {
     return statistics;
 }
 
+std::optional<FICDecoder::Subchannel> FICDecoder::get_audio_subchannel(const uint8_t subchannel_id) const {
+    const auto subchannel = subchannels.find(subchannel_id);
+
+    const auto transport = subchannel_components.find(subchannel_id);
+
+    if (subchannel == subchannels.end() || transport == subchannel_components.end() || !transport->second.defined ||
+        transport->second.data || transport->second.conditional_access ||
+        (transport->second.type != 0 && transport->second.type != 63)) {
+        return std::nullopt;
+    }
+
+    return subchannel->second;
+}
+
 bool FICDecoder::is_service_information_complete() const {
     if (!ensemble_valid || ensemble.id != ensemble_status.ensemble_id || ensemble.label.empty() || configuration_cleanup_pending || service_ids.empty() || service_ids.size() < ensemble_status.service_count) {
         return false;

@@ -186,7 +186,7 @@ constexpr std::string_view DIAGNOSTICS_INTERFACE = "de.multilan.dabdaemon.Diagno
 #endif
 
 std::string_view interface_for_property(const std::string_view property) {
-    if (property == "State" || property == "Frequency" || property == "BandIIIChannels" || property == "Ensemble" || property == "Ensembles" || property == "ServicesReady" || property == "EnsembleStatus" || property == "Services" || property == "ServiceComponents" || property == "Service") {
+    if (property == "State" || property == "Frequency" || property == "BandIIIChannels" || property == "Ensemble" || property == "Ensembles" || property == "ServicesReady" || property == "EnsembleStatus" || property == "Services" || property == "ServiceComponents" || property == "Service" || property == "AudioComponent") {
         return TUNER_INTERFACE;
     }
 
@@ -452,6 +452,9 @@ DBusHandler::DBusHandler(const int id, const std::unique_ptr<sdbus::IConnection>
 #endif
             return make_dbus_service(service, logo_paths.contains(service.id) ? logo_paths.at(service.id) : "");
         }),
+        sdbus::registerProperty("AudioComponent").withGetter([this]() {
+            return this->tuner_handler->get_audio_component();
+        }),
 #if DAB_ENABLE_DATA_APPLICATIONS
         sdbus::registerProperty("DataApplication").withGetter([this]() {
             return this->tuner_handler->get_data_application();
@@ -473,6 +476,12 @@ DBusHandler::DBusHandler(const int id, const std::unique_ptr<sdbus::IConnection>
             logger.debug(std::format("SetService(0x{:04X})", service_id));
             queue_command(std::move(result), [this, service_id]() {
                 return this->tuner_handler->set_service(service_id);
+            });
+        }),
+        sdbus::registerMethod("SetAudioComponent").withInputParamNames("service_id", "component_id").withOutputParamNames("success").implementedAs([this](sdbus::Result<bool> result, const uint16_t service_id, const uint8_t component_id) {
+            logger.debug(std::format("SetAudioComponent(0x{:04X}, {})", service_id, component_id));
+            queue_command(std::move(result), [this, service_id, component_id]() {
+                return this->tuner_handler->set_audio_component(service_id, component_id);
             });
         }),
 #if DAB_ENABLE_DATA_APPLICATIONS

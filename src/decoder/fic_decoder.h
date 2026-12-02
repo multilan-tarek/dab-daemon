@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -330,6 +331,8 @@ public:
     Statistics get_statistics() const;
 
     bool is_service_information_complete() const;
+
+    std::optional<Subchannel> get_audio_subchannel(uint8_t subchannel_id) const;
 
 #if DAB_ENABLE_SERVICE_LINKING
     std::vector<ServiceLink> get_service_links() const;

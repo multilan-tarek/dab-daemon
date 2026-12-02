@@ -450,6 +450,9 @@ void TunerHandler::notify_property_changes(const std::initializer_list<std::stri
 #endif
 
         property_names.emplace_back(property);
+        if (property == "Service") {
+            property_names.emplace_back("AudioComponent");
+        }
 #if DAB_ENABLE_AUDIO && DAB_ENABLE_DIAGNOSTICS
         if (property == "AudioCodec") {
             property_names.emplace_back("AudioStatistics");
@@ -584,7 +587,19 @@ FICDecoder::Service TunerHandler::get_service() const {
         return {};
     }
 
-    return service->second;
+    auto selected = service->second;
+
+    if (current_audio_service.id == current_service_id) {
+        selected.subchannel = current_audio_service.subchannel;
+        selected.dab_plus = current_audio_service.dab_plus;
+    }
+
+    return selected;
+}
+
+uint8_t TunerHandler::get_audio_component() const {
+    const std::lock_guard lock(state_mutex);
+    return current_service_id != 0 ? current_audio_component : 0xFF;
 }
 
 #if DAB_ENABLE_AUDIO
@@ -613,7 +628,7 @@ std::string TunerHandler::get_audio_codec() const {
 AudioStatistics TunerHandler::get_audio_statistics() const {
     const std::lock_guard lock(state_mutex);
 
-    if (audio_codec.load() != audio_statistics_codec || frequency != audio_statistics_frequency || current_service_id != audio_statistics_service_id) {
+    if (audio_codec.load() != audio_statistics_codec || frequency != audio_statistics_frequency || current_service_id != audio_statistics_service_id || current_audio_component != audio_statistics_component) {
         return {};
     }
 
@@ -639,6 +654,7 @@ void TunerHandler::update_audio_statistics() {
     audio_statistics_codec = codec;
     audio_statistics_frequency = frequency;
     audio_statistics_service_id = current_service_id;
+    audio_statistics_component = current_audio_component;
 }
 #endif
 
@@ -1444,6 +1460,7 @@ bool TunerHandler::start_scan_mode(const ScanMode requested_mode) {
 
             scan_saved_frequency = frequency;
             scan_saved_service_id = current_service_id;
+            scan_saved_audio_component = current_audio_component;
             scan_restore_service_id = 0;
             scan_ensemble_seen_valid = false;
             scan_active = true;
@@ -1480,6 +1497,7 @@ bool TunerHandler::start_scan_mode(const ScanMode requested_mode) {
         {
             const std::lock_guard state_lock(state_mutex);
             current_service_id = 0;
+            current_audio_component = 0xFF;
             audio_text = {};
         }
     }
@@ -1620,6 +1638,7 @@ bool TunerHandler::tune_frequency(const uint32_t frequency, const bool notify_ch
         fm_announcement_switches.clear();
 #endif
         current_service_id = 0;
+        current_audio_component = 0xFF;
         audio_text = {};
         logger.info(std::format("Frequency set to {} kHz", frequency));
     } else {
@@ -1650,6 +1669,18 @@ bool TunerHandler::set_ensemble(const std::string &ensemble) {
 }
 
 bool TunerHandler::set_service(const uint16_t service_id) {
+    return select_audio_service(service_id, std::nullopt);
+}
+
+bool TunerHandler::set_audio_component(const uint16_t service_id, const uint8_t component_id) {
+    if (component_id > 15) {
+        return false;
+    }
+
+    return select_audio_service(service_id, component_id);
+}
+
+bool TunerHandler::select_audio_service(const uint16_t service_id, const std::optional<uint8_t> component_id) {
     if (!initialized) {
         logger.warning("Cannot set service before initialization");
         return false;
@@ -1664,6 +1695,7 @@ bool TunerHandler::set_service(const uint16_t service_id) {
 
     const std::lock_guard tuner_lock(tuner_mutex);
     FICDecoder::Service selected_service;
+    uint8_t selected_component = 0xFF;
     const auto operation = helper->begin_operation(TunerHelper::TUNING_TIMEOUT);
 #if DAB_ENABLE_SPI
     uint8_t spi_xpad_type = 0xFF;
@@ -1683,6 +1715,35 @@ bool TunerHandler::set_service(const uint16_t service_id) {
         }
 
         selected_service = service->second;
+
+        if (component_id.has_value()) {
+            const auto component = service_components.find(get_service_component_key(service_id, false, *component_id));
+
+            if (component == service_components.end() || component->second.data_service || component->second.data ||
+                component->second.conditional_access || (component->second.type != 0 && component->second.type != 63)) {
+                logger.warning(std::format("Unavailable audio component 0x{:04X}/{}", service_id, *component_id));
+                return false;
+            }
+
+            const auto subchannel = fic_decoder->get_audio_subchannel(component->second.subchannel);
+
+            if (!subchannel || subchannel->bitrate == 0) {
+                logger.warning(std::format("Audio component 0x{:04X}/{} has no complete subchannel", service_id, *component_id));
+                return false;
+            }
+
+            selected_service.subchannel = *subchannel;
+            selected_service.dab_plus = component->second.type == 63;
+            selected_component = *component_id;
+        } else {
+            for (const auto &component: service_components | std::views::values) {
+                if (component.service_id == service_id && !component.data_service && !component.data &&
+                    component.subchannel == selected_service.subchannel.id) {
+                    selected_component = component.id;
+                    break;
+                }
+            }
+        }
 
 #if DAB_ENABLE_SPI || DAB_ENABLE_JOURNALINE
         for (const auto &service_component: service_components | std::views::values) {
@@ -1790,6 +1851,7 @@ bool TunerHandler::set_service(const uint16_t service_id) {
         {
             const std::lock_guard state_lock(state_mutex);
             current_service_id = 0;
+            current_audio_component = 0xFF;
             audio_text = {};
         }
 
@@ -1800,6 +1862,8 @@ bool TunerHandler::set_service(const uint16_t service_id) {
     {
         const std::lock_guard state_lock(state_mutex);
         current_service_id = service_id;
+        current_audio_service = selected_service;
+        current_audio_component = selected_component;
         audio_text = {};
     }
 
@@ -1980,6 +2044,7 @@ bool TunerHandler::select_data_service(const uint32_t service_id, const bool dat
         {
             const std::lock_guard state_lock(state_mutex);
             current_service_id = 0;
+            current_audio_component = 0xFF;
             audio_text = {};
         }
 
@@ -1992,6 +2057,7 @@ bool TunerHandler::select_data_service(const uint32_t service_id, const bool dat
     {
         const std::lock_guard state_lock(state_mutex);
         current_service_id = 0;
+        current_audio_component = 0xFF;
         current_data_component_key = service_component_key;
         current_data_application = application_type;
 #if DAB_ENABLE_TPEG
@@ -2075,6 +2141,7 @@ bool TunerHandler::close_service() {
     {
         const std::lock_guard state_lock(state_mutex);
         current_service_id = 0;
+        current_audio_component = 0xFF;
         audio_text = {};
     }
 
@@ -2170,12 +2237,14 @@ void TunerHandler::capture_scan_result() {
 void TunerHandler::finish_scan(ScanOutcome outcome) {
     uint32_t restore_frequency = 0;
     uint16_t restore_service_id = 0;
+    uint8_t restore_audio_component = 0xFF;
     ScanMode completed_mode = ScanMode::None;
 
     {
         const std::lock_guard lock(state_mutex);
         restore_frequency = scan_saved_frequency;
         restore_service_id = scan_saved_service_id;
+        restore_audio_component = scan_saved_audio_component;
         completed_mode = scan_mode;
     }
 
@@ -2215,10 +2284,12 @@ void TunerHandler::finish_scan(ScanOutcome outcome) {
 
         scan_saved_frequency = 0;
         scan_saved_service_id = 0;
+        scan_saved_audio_component = 0xFF;
         scan_ensemble_seen_valid = false;
 
         if (restored && restore_service_id != 0) {
             scan_restore_service_id = restore_service_id;
+            scan_restore_audio_component = restore_audio_component;
             scan_restore_deadline = std::chrono::steady_clock::now() + SCAN_RESTORE_TIMEOUT;
         } else {
             scan_restore_service_id = 0;
@@ -2472,6 +2543,7 @@ void TunerHandler::try_restore_scan_service() {
     }
 
     uint16_t service_id = 0;
+    uint8_t component_id = 0xFF;
     bool expired = false;
 
     {
@@ -2481,8 +2553,10 @@ void TunerHandler::try_restore_scan_service() {
             return;
         }
 
-        if (services.contains(scan_restore_service_id)) {
+        if (services.contains(scan_restore_service_id) &&
+            (scan_restore_audio_component == 0xFF || service_components.contains(get_service_component_key(scan_restore_service_id, false, scan_restore_audio_component)))) {
             service_id = scan_restore_service_id;
+            component_id = scan_restore_audio_component;
             scan_restore_service_id = 0;
         } else if (std::chrono::steady_clock::now() >= scan_restore_deadline) {
             service_id = scan_restore_service_id;
@@ -2501,7 +2575,7 @@ void TunerHandler::try_restore_scan_service() {
         return;
     }
 
-    if (!set_service(service_id)) {
+    if (!(component_id == 0xFF ? set_service(service_id) : set_audio_component(service_id, component_id))) {
         logger.warning(std::format("Could not restore service 0x{:04X} after scan", service_id));
 #if DAB_ENABLE_SPI
         queue_spi_service();
@@ -3609,6 +3683,7 @@ void TunerHandler::service_removed_event(const uint16_t service_id) {
 
         if (current_service_id == service_id) {
             current_service_id = 0;
+            current_audio_component = 0xFF;
             audio_text = {};
             selected = true;
         }
@@ -3635,11 +3710,32 @@ void TunerHandler::service_component_data_event(const FICDecoder::ServiceCompone
     bool queue_spi = false;
 #endif
     bool new_service_component = false;
+    bool audio_component_found = false;
+    bool audio_component_invalid = false;
 
     {
         const std::lock_guard lock(state_mutex);
         new_service_component = !service_components.contains(service_component_key);
         service_components[service_component_key] = service_component;
+
+        if (current_service_id != 0 && current_audio_component != 0xFF &&
+            service_component_key == get_service_component_key(current_service_id, false, current_audio_component) &&
+            (service_component.data_service || service_component.data || service_component.conditional_access ||
+             (service_component.type != 0 && service_component.type != 63) ||
+             service_component.subchannel != current_audio_service.subchannel.id ||
+             (service_component.type == 63) != current_audio_service.dab_plus)) {
+            current_service_id = 0;
+            current_audio_component = 0xFF;
+            audio_text = {};
+            audio_component_invalid = true;
+        }
+
+        if (current_service_id == service_component.service_id && current_audio_component == 0xFF &&
+            !service_component.data_service && !service_component.data &&
+            current_audio_service.subchannel.id == service_component.subchannel) {
+            current_audio_component = service_component.id;
+            audio_component_found = true;
+        }
 
 #if DAB_ENABLE_SPI
         bool scan_allows_selection = true;
@@ -3655,6 +3751,20 @@ void TunerHandler::service_component_data_event(const FICDecoder::ServiceCompone
 
     notify_property_changes({"ServiceComponents"});
 
+    if (audio_component_invalid) {
+        audio_service_active = false;
+        audio_codec = AudioCodec::None;
+#if DAB_ENABLE_AUDIO
+        audio_mute.reset();
+        audio_pipe->close();
+#endif
+        notify_property_changes({"State", "Service", "AudioCodec", "DLS", "DLP"});
+    }
+
+    if (audio_component_found) {
+        notify_property_changes({"AudioComponent"});
+    }
+
     if (new_service_component) {
         fic_logger.debug(std::format("Service component 0x{:X}/{} found", service_component.service_id, service_component.id));
     }
@@ -3668,10 +3778,19 @@ void TunerHandler::service_component_data_event(const FICDecoder::ServiceCompone
 
 void TunerHandler::service_component_removed_event(const uint64_t service_component_key) {
     bool selected = false;
+    bool audio_selected = false;
 
     {
         const std::lock_guard lock(state_mutex);
         service_components.erase(service_component_key);
+
+        if (current_service_id != 0 && current_audio_component != 0xFF &&
+            service_component_key == get_service_component_key(current_service_id, false, current_audio_component)) {
+            current_service_id = 0;
+            current_audio_component = 0xFF;
+            audio_text = {};
+            audio_selected = true;
+        }
 
         if (pending_spi_component_key == service_component_key) {
             pending_spi_component_key = 0;
@@ -3681,6 +3800,16 @@ void TunerHandler::service_component_removed_event(const uint64_t service_compon
             current_data_component_key = 0;
             selected = true;
         }
+    }
+
+    if (audio_selected) {
+        audio_service_active = false;
+        audio_codec = AudioCodec::None;
+#if DAB_ENABLE_AUDIO
+        audio_mute.reset();
+        audio_pipe->close();
+#endif
+        notify_property_changes({"State", "Service", "AudioCodec", "DLS", "DLP"});
     }
 
 #if DAB_ENABLE_DATA_APPLICATIONS
@@ -3878,7 +4007,7 @@ bool TunerHandler::recover_hardware(const std::string &reason) {
             const auto service = services.find(restore_service_id);
 
             if (service != services.end()) {
-                restore_service = service->second;
+                restore_service = current_audio_service.id == restore_service_id ? current_audio_service : service->second;
                 restore_service_valid = true;
             }
 
@@ -4072,6 +4201,7 @@ bool TunerHandler::recover_hardware(const std::string &reason) {
 
             if (restore_service_id != 0 && !audio_restored) {
                 current_service_id = 0;
+                current_audio_component = 0xFF;
             }
 
 #if DAB_ENABLE_DATA_APPLICATIONS
@@ -4083,6 +4213,7 @@ bool TunerHandler::recover_hardware(const std::string &reason) {
 #endif
         } else if (stream_state_reset) {
             current_service_id = 0;
+            current_audio_component = 0xFF;
 #if DAB_ENABLE_DATA_APPLICATIONS
             current_data_component_key = 0;
             current_data_application = 0;

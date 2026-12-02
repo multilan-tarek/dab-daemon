@@ -79,6 +79,7 @@ Always present. `DataApplication` and `SetDataService` require SPI, Journaline o
 
 | Property | Type | Meaning |
 | --- | --- | --- |
+| `AudioComponent` | `y` | Selected programme audio SCIdS (0–15); 255 when none is selected or identified. |
 | `BandIIIChannels` | [BandIIIChannel[]](dbus-types.md#bandiiichannel) | Supported channel names and frequencies in kHz. |
 | `DataApplication` | `s` | Active data application: SPI, Journaline, TPEG, or an empty string. |
 | `Ensemble` | `as` | Three strings in order: channel, ensemble label, short label. |
@@ -98,6 +99,18 @@ Always present. `DataApplication` and `SetDataService` require SPI, Journaline o
 | `SetEnsemble` | `ensemble: s` | `success: b` | Tune a Band III channel name, for example 5C. |
 | `SetFrequency` | `frequency_khz: u` | `success: b` | Tune a frequency in kHz; clears the current station selection. |
 | `SetService` | `service_id: q` | `success: b` | Select a programme service ID from Services on the tuned ensemble. |
+| `SetAudioComponent` | `service_id: q`, `component_id: y` | `success: b` | Select a known, unencrypted AAC/MP2 component of a programme service on the tuned ensemble. |
+
+`SetService` selects the programme's primary audio component. `SetAudioComponent`
+uses its SCIdS from `ServiceComponents`, including zero. Unknown, encrypted,
+data or unsupported components and incomplete subchannels return false without
+interrupting the current audio. Selection resets audio decoding, buffered audio
+and reception muting before opening the requested hardware subchannel.
+
+`Service` describes the selected station with its active audio subchannel,
+bitrate and codec. `Services` and `Ensembles` retain primary station data.
+`AudioComponent` and `Service` change together after successful selection;
+`CloseService` clears both. Removed selected components stop playback.
 
 `Ensembles` is shared by all tuners and stored in
 `$XDG_CACHE_HOME/dab-daemon/ensembles.cache`, or
