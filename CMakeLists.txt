@@ -21,6 +21,19 @@ option(DAB_ENABLE_FAST_SCAN "Build fast scan support" ON)
 option(DAB_ENABLE_FULL_SCAN "Build full scan support" ON)
 option(DAB_ENABLE_DIAGNOSTICS "Build diagnostics/statistics D-Bus support" ON)
 
+set(DAB_RECEIVER_REALTIME_PRIORITY "0" CACHE STRING "Receiver-only SCHED_RR priority; 0 keeps normal scheduling")
+if(NOT DAB_RECEIVER_REALTIME_PRIORITY MATCHES "^(0|[1-9][0-9]?)$")
+    message(FATAL_ERROR "DAB_RECEIVER_REALTIME_PRIORITY must be an integer from 0 to 99")
+endif()
+set_source_files_properties(src/handler/tuner_handler.cpp PROPERTIES
+        COMPILE_DEFINITIONS "DAB_RECEIVER_REALTIME_PRIORITY=${DAB_RECEIVER_REALTIME_PRIORITY}"
+)
+
+# This per-symbol hot path must inline the Galois-field reduction on SH4.
+set_source_files_properties(src/decoder/fec/decode_rs_char.c PROPERTIES
+        COMPILE_OPTIONS "$<$<CONFIG:Release>:-O3>"
+)
+
 find_package(PkgConfig REQUIRED)
 find_package(Threads REQUIRED)
 pkg_check_modules(SDBUSCPP REQUIRED IMPORTED_TARGET sdbus-c++)
@@ -33,6 +46,8 @@ set(DAB_SOURCES
         src/handler/main_handler.cpp
         src/handler/main_handler.h
         src/helper/partial.h
+        src/helper/dbus_text.cpp
+        src/helper/dbus_text.h
         src/handler/tuner_handler.cpp
         src/handler/tuner_handler.h
         src/handler/dbus_handler.cpp
@@ -111,6 +126,8 @@ if(DAB_ENABLE_SPI)
             src/decoder/mot_decoder.h
             src/decoder/spi_decoder.cpp
             src/decoder/spi_decoder.h
+            src/helper/spi_worker.cpp
+            src/helper/spi_worker.h
             src/helper/spi_file.cpp
             src/helper/spi_file.h
             src/helper/logo_helper.cpp
@@ -173,4 +190,88 @@ target_link_libraries(dab_deamon PRIVATE
 if(DAB_ENABLE_SPI OR DAB_ENABLE_JOURNALINE)
     find_package(ZLIB REQUIRED)
     target_link_libraries(dab_deamon PRIVATE ZLIB::ZLIB)
+endif()
+
+include(CTest)
+if(BUILD_TESTING AND (DAB_ENABLE_AAC OR DAB_ENABLE_MP2))
+    add_executable(dab_audio_mute_timing_tests tests/audio_mute_timing_test.cpp src/helper/audio_mute.cpp)
+    target_include_directories(dab_audio_mute_timing_tests PRIVATE src/helper)
+    add_test(NAME audio_mute_timing COMMAND dab_audio_mute_timing_tests)
+endif()
+
+if(BUILD_TESTING AND DAB_ENABLE_SPI)
+    set(DAB_LOGO_TEST_SOURCES ${DAB_SOURCES})
+    list(REMOVE_ITEM DAB_LOGO_TEST_SOURCES src/main.cpp)
+    add_executable(dab_service_logo_tests tests/service_logo_test.cpp ${DAB_LOGO_TEST_SOURCES})
+    target_compile_definitions(dab_service_logo_tests PRIVATE $<TARGET_PROPERTY:dab_deamon,COMPILE_DEFINITIONS>)
+    target_compile_options(dab_service_logo_tests PRIVATE -fno-access-control)
+    target_link_options(dab_service_logo_tests PRIVATE -Wl,--wrap=libusb_bulk_transfer)
+    target_link_libraries(dab_service_logo_tests PRIVATE $<TARGET_PROPERTY:dab_deamon,LINK_LIBRARIES>)
+    add_test(NAME service_logos COMMAND dab_service_logo_tests)
+endif()
+
+if(BUILD_TESTING AND DAB_ENABLE_SPI)
+    add_executable(dab_spi_aggregate_tests tests/spi_aggregate_test.cpp src/decoder/spi_decoder.cpp src/helper/spi_group_helper.cpp)
+    add_test(NAME spi_aggregates COMMAND dab_spi_aggregate_tests)
+endif()
+
+if(BUILD_TESTING AND DAB_ENABLE_SPI)
+    add_executable(dab_spi_worker_tests tests/spi_worker_test.cpp src/helper/spi_worker.cpp)
+    target_link_libraries(dab_spi_worker_tests PRIVATE Threads::Threads)
+    add_test(NAME spi_worker COMMAND dab_spi_worker_tests)
+endif()
+
+if(BUILD_TESTING)
+    add_executable(dab_tuner_background_tests tests/tuner_background_test.cpp src/helper/tuner_helper.cpp src/helper/logger.cpp)
+    target_include_directories(dab_tuner_background_tests PRIVATE src/helper)
+    target_compile_definitions(dab_tuner_background_tests PRIVATE $<TARGET_PROPERTY:dab_deamon,COMPILE_DEFINITIONS>)
+    target_link_libraries(dab_tuner_background_tests PRIVATE PkgConfig::LIBUSB Threads::Threads)
+    add_test(NAME tuner_background COMMAND dab_tuner_background_tests)
+endif()
+
+if(BUILD_TESTING AND (DAB_ENABLE_AAC OR DAB_ENABLE_SPI OR DAB_ENABLE_JOURNALINE OR DAB_ENABLE_TPEG))
+    configure_file(src/decoder/fec/decode_rs_char.c rs_reference.c COPYONLY)
+    add_library(dab_rs_reference OBJECT "${CMAKE_CURRENT_BINARY_DIR}/rs_reference.c")
+    target_include_directories(dab_rs_reference PRIVATE src/decoder/fec)
+    target_compile_definitions(dab_rs_reference PRIVATE decode_rs_char=decode_rs_os)
+    target_compile_options(dab_rs_reference PRIVATE -Os)
+    add_library(dab_rs_optimized OBJECT src/decoder/fec/decode_rs_char.c)
+    target_compile_definitions(dab_rs_optimized PRIVATE decode_rs_char=decode_rs_o3)
+    target_compile_options(dab_rs_optimized PRIVATE -O3)
+    add_executable(dab_rs_optimization_tests tests/rs_optimization_test.c src/decoder/fec/init_rs_char.c
+            $<TARGET_OBJECTS:dab_rs_reference> $<TARGET_OBJECTS:dab_rs_optimized>)
+    target_include_directories(dab_rs_optimization_tests PRIVATE src/decoder/fec)
+    add_test(NAME rs_optimization COMMAND dab_rs_optimization_tests)
+
+    add_library(dab_rs_syndrome_reference OBJECT tests/rs_reference/init_rs_char.c tests/rs_reference/decode_rs_char.c)
+    target_compile_definitions(dab_rs_syndrome_reference PRIVATE
+            init_rs_char=reference_init_rs_char free_rs_char=reference_free_rs_char decode_rs_char=reference_decode_rs_char)
+    target_compile_options(dab_rs_syndrome_reference PRIVATE -O3)
+    add_executable(dab_rs_syndrome_tests tests/rs_syndrome_test.c
+            src/decoder/fec/init_rs_char.c src/decoder/fec/decode_rs_char.c
+            $<TARGET_OBJECTS:dab_rs_syndrome_reference>)
+    target_include_directories(dab_rs_syndrome_tests PRIVATE src/decoder/fec)
+    target_compile_options(dab_rs_syndrome_tests PRIVATE -UNDEBUG)
+    target_link_options(dab_rs_syndrome_tests PRIVATE -Wl,--wrap=malloc -Wl,--wrap=calloc)
+    add_test(NAME rs_syndromes COMMAND dab_rs_syndrome_tests)
+endif()
+
+if(BUILD_TESTING AND DAB_ENABLE_AAC)
+    add_executable(dab_loas_encoder_tests tests/loas_encoder_test.cpp tests/loas_reference.cpp src/encoder/loas_encoder.cpp)
+    add_test(NAME loas_encoder COMMAND dab_loas_encoder_tests)
+endif()
+
+if(BUILD_TESTING)
+    add_executable(dab_dbus_text_tests tests/dbus_text_test.cpp src/helper/dbus_text.cpp)
+    add_test(NAME dbus_text COMMAND dab_dbus_text_tests)
+endif()
+
+if(BUILD_TESTING AND DAB_ENABLE_SPI AND DAB_ENABLE_SLIDESHOW)
+    find_program(DBUS_RUN_SESSION_EXECUTABLE dbus-run-session REQUIRED)
+    add_executable(dab_dbus_slideshow_tests tests/dbus_slideshow_test.cpp ${DAB_LOGO_TEST_SOURCES})
+    target_compile_definitions(dab_dbus_slideshow_tests PRIVATE $<TARGET_PROPERTY:dab_deamon,COMPILE_DEFINITIONS>)
+    target_compile_options(dab_dbus_slideshow_tests PRIVATE -fno-access-control)
+    target_link_options(dab_dbus_slideshow_tests PRIVATE -Wl,--wrap=libusb_bulk_transfer)
+    target_link_libraries(dab_dbus_slideshow_tests PRIVATE $<TARGET_PROPERTY:dab_deamon,LINK_LIBRARIES>)
+    add_test(NAME dbus_slideshow COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:dab_dbus_slideshow_tests>)
 endif()

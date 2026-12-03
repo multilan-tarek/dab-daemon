@@ -36,6 +36,16 @@ may reuse its old path.
 Poll `FICStatistics`; it does not emit updates. Revision properties indicate
 changes to cached content.
 
+SPI-only catalogue notifications are coalesced over 500 ms during MOT bursts;
+revision and content getters always expose the latest processed state. Control
+and selection changes still announce their complete state immediately. Programme-
+only SPI changes do not rebuild unchanged station-to-logo mappings.
+Pure programme/group updates and MOT status changes also emit only the SPI
+revision; service and image getters remain current. Service-information changes,
+images (including replacement at the same path), cached-logo changes and control
+transitions retain the dependent service and artwork notifications. Coalescing
+preserves an artwork update when later metadata-only changes join the batch.
+
 ## Commands
 
 Control methods return `success: b`. `false` means the request failed or was
@@ -160,6 +170,10 @@ the daemon.
 Audio is muted during tuning, USB errors and poor reception. It resumes after
 300 ms of stable reception. Switching stations also clears queued FIFO data.
 Clients must discard their own playback buffers when switching.
+Fresh good signal snapshots tolerate polling intervals up to 500 ms; a longer
+gap restarts acquisition. Lost lock, invalid quality and poor CER still mute
+immediately. This avoids extra mute cycles for the measured 280–358 ms USB
+status jitter on the Combox.
 
 ## Slideshow1
 
@@ -371,3 +385,29 @@ is replaced.
 `GetTPEGFrames` returns frames after `since_sequence`. History holds 128 frames;
 `limit = 0` returns up to 32. Clear the cursor on a transport reset or tuner change.
 `StopTPEG` keeps the history.
+
+SPI MOT objects, programme parsing and station-logo cache I/O run on a dedicated
+normal-priority worker. The receive loop queues complete objects without waiting
+for their processing. Pending work is bounded to 64 items and 4 MiB; overload
+discards metadata with a warning and leaves audio reception running. An ensemble
+reset finishes the current object, cancels old queued work and clears its state
+before new metadata is accepted.
+
+The hardware status poll reads the adjacent MSC error/period counters in one USB
+burst, verified against individual reads on the physical stick. The signal
+quality formula is unchanged. Short or malformed replies invalidate quality and
+report a USB error, so they cannot unmute audio.
+
+The receive loop drains and acknowledges a pending primary audio FIFO before
+processing FIC metadata. FIC callbacks still precede audio decoding, so service
+removal and invalidation retain their ordering. A subchannel change during that
+callback discards the captured old block. Background data keeps its own FIFO.
+After a primary FIFO read, the next receive cycle starts without an additional
+20 ms sleep; cycles without primary data retain that delay.
+
+CIF-only `EnsembleStatus` progress notifications are coalesced to at most one
+every 500 ms. Property reads always return the latest counter. Identity, alarms,
+reconfiguration and all other status fields still notify immediately. During
+audio playback, reception quality is polled 200 ms after the preceding completed
+snapshot; bad lock/quality observations still mute immediately, and the 500 ms
+stale-snapshot guard is unchanged.

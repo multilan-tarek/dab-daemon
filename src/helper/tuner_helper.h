@@ -5,6 +5,7 @@
 #include <chrono>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <vector>
 #include <libusb-1.0/libusb.h>
 #include "logger.h"
@@ -222,7 +223,8 @@ public:
 
     void close_background_subchannel();
 
-    void read_data() const;
+    // Return true after reading primary FIFO data.
+    bool read_data() const;
 
     SignalStatus get_signal_status() const;
 
@@ -247,6 +249,8 @@ private:
     mutable std::atomic_int pending_usb_error{LIBUSB_SUCCESS};
     std::atomic_bool operations_cancelled = false;
     mutable std::atomic_bool device_lost = false;
+    // All hardware calls are serialized by the owning tuner mutex.
+    mutable std::optional<RegisterPage> selected_page;
     mutable bool operation_active = false;
     mutable int operation_error = LIBUSB_SUCCESS;
     mutable std::chrono::steady_clock::time_point operation_deadline;

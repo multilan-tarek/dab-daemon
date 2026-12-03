@@ -14,6 +14,7 @@ void free_rs_char(void *p){
   free(rs->alpha_to);
   free(rs->index_of);
   free(rs->genpoly);
+  free(rs->syndrome_lookup);
   free(rs);
 }
 
@@ -29,6 +30,23 @@ void *init_rs_char(int symsize,int gfpoly,int fcr,int prim, int nroots,int pad) 
   struct rs *rs;
 
 #include "init_rs.h"
+
+  if(rs != NULL && rs->nroots > 0){
+    int i, value;
+    const int stride = rs->nn + 1;
+
+    /* A failed optional allocation retains the generic syndrome calculation. */
+    rs->syndrome_lookup = (data_t *)malloc(sizeof(data_t)*stride*rs->nroots);
+    if(rs->syndrome_lookup != NULL){
+      for(i=0;i<rs->nroots;i++){
+        data_t *row = rs->syndrome_lookup + i*stride;
+        const int exponent = (rs->fcr+i)*rs->prim;
+        row[0] = 0;
+        for(value=1;value<=rs->nn;value++)
+          row[value] = rs->alpha_to[modnn(rs,rs->index_of[value]+exponent)];
+      }
+    }
+  }
 
   return rs;
 }

@@ -61,6 +61,8 @@ int TunerHelper::check_operation() const {
 }
 
 void TunerHelper::record_usb_error(const int error) const {
+    selected_page.reset();
+
     if (operation_active) {
         operation_error = error;
     }
@@ -100,7 +102,15 @@ int TunerHelper::bulk_transfer(const uint8_t endpoint, std::vector<uint8_t> &buf
     const int operation_result = check_operation();
 
     if (operation_result != LIBUSB_SUCCESS) {
+        selected_page.reset();
         return operation_result;
+    }
+
+    // Only register/FIFO reads preserve a confirmed hardware page. Any
+    // write or bridge command may reset or change it, even on the same page.
+    if (endpoint == ENDPOINT_OUT &&
+        !(buffer.size() == 5 && buffer[0] == 0x22 && buffer[1] == 0x00)) {
+        selected_page.reset();
     }
 
     unsigned timeout = 1000;
@@ -114,6 +124,7 @@ int TunerHelper::bulk_transfer(const uint8_t endpoint, std::vector<uint8_t> &buf
     int result = libusb_bulk_transfer(device_handle, endpoint, buffer.data(), buffer.size(), &transferred, timeout);
 
     if (operations_cancelled) {
+        selected_page.reset();
         return LIBUSB_ERROR_INTERRUPTED;
     }
 
@@ -137,8 +148,15 @@ int TunerHelper::bulk_transfer(const uint8_t endpoint, std::vector<uint8_t> &buf
 }
 
 void TunerHelper::switch_page(const RegisterPage register_page) const {
+    if (selected_page == register_page && check_operation() == LIBUSB_SUCCESS) {
+        return;
+    }
+
+    selected_page.reset();
     std::vector<uint8_t> data{0x21, 0x00, 0x00, 0x02, 0x03, static_cast<uint8_t>(register_page)};
-    bulk_transfer(ENDPOINT_OUT, data);
+    if (bulk_transfer(ENDPOINT_OUT, data) == static_cast<int>(data.size())) {
+        selected_page = register_page;
+    }
 }
 
 void TunerHelper::set_register(const uint8_t reg, const uint8_t value) const {
@@ -547,7 +565,6 @@ void TunerHelper::tdmb_init_of_dm() const {
     set_register(0x3E, 0x89);
     set_register(0x3F, 0x41);
 
-
     set_register(0x40, 0x8F);
 
     set_register(0x41, 0xC2);
@@ -922,7 +939,8 @@ void TunerHelper::close_background_subchannel() {
     background_subchannel = 0xFF;
 }
 
-void TunerHelper::read_data() const {
+bool TunerHelper::read_data() const {
+    const auto started_at = std::chrono::steady_clock::now();
     const auto operation = begin_operation(RECEIVE_TIMEOUT);
     switch_page(REGISTER_PAGE_DD);
 
@@ -934,24 +952,12 @@ void TunerHelper::read_data() const {
     const bool msc0_overrun = (interrupt_status & MSC0_E_OVER_FLOW) != 0;
     const bool msc0_underrun = (interrupt_status & MSC0_E_UNDER_FLOW) != 0;
     const bool msc0_interrupt = (interrupt_status & MSC0_E_INT) != 0;
+    const auto status_done_at = std::chrono::steady_clock::now();
 
-    if (fic_interrupt) {
-        switch_page(REGISTER_PAGE_FIC);
-
-        std::vector<uint8_t> request{0x22, 0x00, 0x80, 0x01, 0x10};
-        bulk_transfer(ENDPOINT_OUT, request);
-
-        std::vector<uint8_t> response(400);
-        const int transferred = bulk_transfer(ENDPOINT_IN, response);
-
-        switch_page(REGISTER_PAGE_DD);
-        set_register(INT_E_UCLRL, 0x01);
-
-        if (fic_callback && transferred >= 4) {
-            fic_callback(std::vector(response.begin() + 4, response.begin() + transferred));
-        }
-    }
-
+    // Drain and acknowledge audio before metadata or decoder callbacks can
+    // wake the PCM worker and delay another USB transaction.
+    const auto audio_subchannel = current_subchannel;
+    std::vector<uint8_t> audio_data;
     if (msc1_overrun || msc1_underrun) {
         if (msc1_overrun) {
             logger.warning("MSC1 memory overrun");
@@ -971,14 +977,43 @@ void TunerHelper::read_data() const {
         std::vector<uint8_t> response(4096);
         const int transferred = bulk_transfer(ENDPOINT_IN, response);
 
-        if (msc_callback && transferred >= 4) {
-            msc_callback(std::vector(response.begin() + 4, response.begin() + transferred));
+        if (transferred > 4) {
+            audio_data.assign(response.begin() + 4, response.begin() + transferred);
         }
 
         switch_page(REGISTER_PAGE_DD);
         set_register(INT_E_UCLRL, 0x04);
     }
 
+    const auto audio_read_done_at = std::chrono::steady_clock::now();
+    if (fic_interrupt) {
+        switch_page(REGISTER_PAGE_FIC);
+
+        std::vector<uint8_t> request{0x22, 0x00, 0x80, 0x01, 0x10};
+        bulk_transfer(ENDPOINT_OUT, request);
+
+        std::vector<uint8_t> response(400);
+        const int transferred = bulk_transfer(ENDPOINT_IN, response);
+
+        switch_page(REGISTER_PAGE_DD);
+        set_register(INT_E_UCLRL, 0x01);
+
+        if (fic_callback && transferred >= 4) {
+            fic_callback(
+                std::vector(response.begin() + 4, response.begin() + transferred)
+            );
+        }
+    }
+
+    const auto fic_done_at = std::chrono::steady_clock::now();
+    // FIC processing still precedes audio decoding. A subchannel change there
+    // invalidates the block captured from the previous selection.
+    if (msc_callback && !audio_data.empty() &&
+        current_subchannel == audio_subchannel) {
+        msc_callback(audio_data);
+    }
+
+    const auto audio_done_at = std::chrono::steady_clock::now();
     if (background_subchannel != 0xFF) {
         if (msc0_overrun || msc0_underrun) {
             logger.warning(msc0_overrun ? "MSC0 memory overrun" : "MSC0 memory underrun");
@@ -994,13 +1029,34 @@ void TunerHelper::read_data() const {
             const int transferred = bulk_transfer(ENDPOINT_IN, response);
 
             if (background_msc_callback && transferred >= 4) {
-                background_msc_callback(std::vector(response.begin() + 4, response.begin() + transferred));
+                background_msc_callback(
+                    std::vector(response.begin() + 4, response.begin() + transferred)
+                );
             }
 
             switch_page(REGISTER_PAGE_DD);
             set_register(INT_E_UCLRL, 0x02);
         }
     }
+
+    const auto finished_at = std::chrono::steady_clock::now();
+    if (finished_at - started_at >= std::chrono::milliseconds(100)) {
+        const auto elapsed_us = [](const auto start, const auto end) {
+            return std::chrono::duration_cast<std::chrono::microseconds>(end - start)
+                .count();
+        };
+        logger.warning(
+            std::format("Slow data read status_us={} audio_read_us={} fic_us={} "
+                        "audio_decode_us={} background_us={} total_us={}",
+                        elapsed_us(started_at, status_done_at),
+                        elapsed_us(status_done_at, audio_read_done_at),
+                        elapsed_us(audio_read_done_at, fic_done_at),
+                        elapsed_us(fic_done_at, audio_done_at),
+                        elapsed_us(audio_done_at, finished_at),
+                        elapsed_us(started_at, finished_at))
+        );
+    }
+    return !audio_data.empty();
 }
 
 int TunerHelper::take_usb_error() const {
@@ -1021,14 +1077,28 @@ TunerHelper::SignalStatus TunerHelper::get_signal_status() const {
         return status;
     }
 
-    const uint32_t period = static_cast<uint32_t>(read_register(0x88)) << 24
-        | static_cast<uint32_t>(read_register(0x89)) << 16
-        | static_cast<uint32_t>(read_register(0x8A)) << 8
-        | read_register(0x8B);
-    const uint32_t errors = static_cast<uint32_t>(read_register(0x8C)) << 24
-        | static_cast<uint32_t>(read_register(0x8D)) << 16
-        | static_cast<uint32_t>(read_register(0x8E)) << 8
-        | read_register(0x8F);
+    // The bridge supports sequential register reads (verified on the DAB stick).
+    // Fetch both adjacent counters together instead of 16 USB bulk transfers.
+    std::vector<uint8_t> request{0x22, 0x00, 0x08, 0x00, 0x88};
+    if (bulk_transfer(ENDPOINT_OUT, request) < 0) {
+        return status;
+    }
+    std::vector<uint8_t> response(12);
+    const int transferred = bulk_transfer(ENDPOINT_IN, response);
+    if (transferred != 12 || response[0] != 0xA2 || response[1] != 0 || response[2] != 8 || response[3] != 0) {
+        if (transferred >= 0) {
+            record_usb_error(LIBUSB_ERROR_IO);
+        }
+        return status;
+    }
+    const uint32_t period = static_cast<uint32_t>(response[4]) << 24
+        | static_cast<uint32_t>(response[5]) << 16
+        | static_cast<uint32_t>(response[6]) << 8
+        | response[7];
+    const uint32_t errors = static_cast<uint32_t>(response[8]) << 24
+        | static_cast<uint32_t>(response[9]) << 16
+        | static_cast<uint32_t>(response[10]) << 8
+        | response[11];
 
     if (period == 0 || !status.fec_sync) {
         return status;

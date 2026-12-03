@@ -6,45 +6,66 @@
 
 #include "loas_encoder.h"
 #include <algorithm>
+#include <utility>
 
 namespace {
-    class BitWriter {
-    public:
-        void add_bits(const uint32_t value, size_t count) {
-            while (count > 0) {
-                if (byte_bits == 0) {
-                    data.push_back(0);
-                }
+class BitWriter {
+public:
+    explicit BitWriter(const size_t capacity) {
+        data.reserve(capacity);
+    }
 
-                const size_t copy_bits = std::min(count, 8 - byte_bits);
-                const uint8_t copy_data = static_cast<uint8_t>((value >> (count - copy_bits)) & (0xFF >> (8 - copy_bits)));
-                data.back() |= static_cast<uint8_t>(copy_data << (8 - byte_bits - copy_bits));
-                byte_bits = (byte_bits + copy_bits) % 8;
-                count -= copy_bits;
+    void add_bits(const uint32_t value, size_t count) {
+        while (count > 0) {
+            if (byte_bits == 0) {
+                data.push_back(0);
             }
+
+            const size_t copy_bits = std::min(count, 8 - byte_bits);
+            const uint8_t copy_data = static_cast<uint8_t>((value >> (count - copy_bits)) & (0xFF >> (8 - copy_bits)));
+            data.back() |= static_cast<uint8_t>(copy_data << (8 - byte_bits - copy_bits));
+            byte_bits = (byte_bits + copy_bits) % 8;
+            count -= copy_bits;
+        }
+    }
+
+    void add_bytes(const uint8_t *input, const size_t length) {
+        if (length == 0) {
+            return;
         }
 
-        void add_bytes(const uint8_t *input, const size_t length) {
-            for (size_t index = 0; index < length; index++) {
-                add_bits(input[index], 8);
-            }
+        if (byte_bits == 0) {
+            data.insert(data.end(), input, input + length);
+            return;
         }
 
-        std::vector<uint8_t> finish() {
-            const size_t audio_mux_length = data.size() - 3;
-            data[1] |= static_cast<uint8_t>((audio_mux_length >> 8) & 0x1F);
-            data[2] = static_cast<uint8_t>(audio_mux_length & 0xFF);
-            return data;
+        const size_t start = data.size();
+        data.resize(start + length);
+        data[start - 1] |= static_cast<uint8_t>(input[0] >> byte_bits);
+
+        for (size_t index = 0; index + 1 < length; index++) {
+            data[start + index] = static_cast<uint8_t>((input[index] << (8 - byte_bits)) | (input[index + 1] >> byte_bits));
         }
 
-    private:
-        std::vector<uint8_t> data;
-        size_t byte_bits = 0;
-    };
+        data.back() = static_cast<uint8_t>(input[length - 1] << (8 - byte_bits));
+    }
+
+    std::vector<uint8_t> finish() {
+        const size_t audio_mux_length = data.size() - 3;
+        data[1] |= static_cast<uint8_t>((audio_mux_length >> 8) & 0x1F);
+        data[2] = static_cast<uint8_t>(audio_mux_length & 0xFF);
+        return std::move(data);
+    }
+
+private:
+    std::vector<uint8_t> data;
+    size_t byte_bits = 0;
+};
 }
 
 std::vector<uint8_t> LOASEncoder::encode(const std::vector<uint8_t> &access_unit, const uint32_t sampling_rate, const uint8_t channels, const bool sbr) {
-    BitWriter writer;
+    // Header, payload-length bytes and the final partial byte are known here.
+    BitWriter writer(access_unit.size() + access_unit.size() / 255 + (sbr ? 11 : 10));
 
     writer.add_bits(0x2B7, 11);
     writer.add_bits(0, 13);

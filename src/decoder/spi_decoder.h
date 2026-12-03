@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -106,6 +107,12 @@ public:
     void expire(int64_t timestamp);
 
 private:
+    enum AggregateChange : uint8_t {
+        SERVICES_CHANGED = 1,
+        PROGRAMMES_CHANGED = 2,
+        GROUPS_CHANGED = 4
+    };
+
     struct Node {
         uint8_t tag = 0;
         std::map<uint8_t, std::vector<uint8_t>> attributes;
@@ -138,6 +145,11 @@ private:
     std::map<uint64_t, ServiceInformation> services;
     std::map<std::string, Programme> programmes;
     std::map<std::string, ProgrammeGroup> programme_groups;
+    std::shared_ptr<const std::vector<ServiceInformation>> service_values = std::make_shared<const std::vector<ServiceInformation>>();
+    std::shared_ptr<const std::vector<Programme>> programme_values = std::make_shared<const std::vector<Programme>>();
+    std::shared_ptr<const std::vector<ProgrammeGroup>> group_values = std::make_shared<const std::vector<ProgrammeGroup>>();
+
+    static uint8_t affected_values(const ObjectState &object);
 
     bool parse_object(const std::vector<uint8_t> &data, Node &root, std::map<uint8_t, std::string> &tokens, std::string &default_language) const;
 
@@ -183,7 +195,7 @@ private:
 
     void process_group_information(const Node &root, const std::map<uint8_t, std::string> &tokens, ObjectState &object);
 
-    void rebuild();
+    void rebuild(uint8_t changes);
 
     void publish() const;
 };

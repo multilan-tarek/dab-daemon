@@ -18,6 +18,9 @@
  * FCR - An integer literal or variable specifying the first consecutive root of the
  *       Reed-Solomon generator polynomial. Integer variable or literal.
  * PRIM - The primitive root of the generator poly. Integer variable or literal.
+ * SYNDROME_LOOKUP - Optional table of NROOTS rows, each NN+1 elements, mapping
+ *       a syndrome value to its product with that root. NULL uses the generic
+ *       calculation. Row entries include the zero product.
  * DEBUG - If set to 1 or more, do various internal consistency checking. Leave this
  *         undefined for production code
 
@@ -79,15 +82,28 @@
   int syn_error, count;
 
   /* form the syndromes; i.e., evaluate data(x) at roots of g(x) */
-  for(i=0;i<NROOTS;i++)
-    s[i] = data[0];
-
-  for(j=1;j<NN-PAD;j++){
+#ifdef SYNDROME_LOOKUP
+  if(SYNDROME_LOOKUP != NULL){
     for(i=0;i<NROOTS;i++){
-      if(s[i] == 0){
-	s[i] = data[j];
-      } else {
-	s[i] = data[j] ^ ALPHA_TO[MODNN(INDEX_OF[s[i]] + (FCR+i)*PRIM)];
+      const data_t *row = SYNDROME_LOOKUP + i*(NN+1);
+      data_t syndrome = data[0];
+      for(j=1;j<NN-PAD;j++)
+        syndrome = data[j] ^ row[syndrome];
+      s[i] = syndrome;
+    }
+  } else
+#endif
+  {
+    for(i=0;i<NROOTS;i++)
+      s[i] = data[0];
+
+    for(j=1;j<NN-PAD;j++){
+      for(i=0;i<NROOTS;i++){
+        if(s[i] == 0){
+	  s[i] = data[j];
+        } else {
+	  s[i] = data[j] ^ ALPHA_TO[MODNN(INDEX_OF[s[i]] + (FCR+i)*PRIM)];
+        }
       }
     }
   }

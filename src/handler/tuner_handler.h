@@ -31,6 +31,7 @@
 #include "../decoder/mot_decoder.h"
 #include "../decoder/spi_decoder.h"
 #include "../helper/spi_file.h"
+#include "../helper/spi_worker.h"
 #endif
 #if DAB_ENABLE_SPI && DAB_ENABLE_LOGO_CACHE
 #include "../helper/logo_cache.h"
@@ -439,6 +440,7 @@ private:
     MOTDecoder *spi_mot_decoder = nullptr;
     MOTDecoder *background_spi_mot_decoder = nullptr;
     SPIDecoder *spi_decoder = nullptr;
+    SPIWorker spi_worker;
 #endif
 #if DAB_ENABLE_BACKGROUND_DATA
     PacketDecoder *background_packet_decoder = nullptr;
@@ -499,6 +501,7 @@ private:
     uint32_t frequency = 0;
     FICDecoder::DateTime date_time;
     FICDecoder::EnsembleStatus ensemble_status;
+    std::chrono::steady_clock::time_point next_ensemble_progress_notification{};
     FICDecoder::Statistics fic_statistics;
 #if DAB_ENABLE_DIAGNOSTICS
     HardwareStatus hardware_status;
@@ -555,6 +558,10 @@ private:
     std::vector<SPIDecoder::Programme> spi_programmes;
     std::vector<SPIDecoder::ProgrammeGroup> spi_programme_groups;
     uint64_t spi_revision = 0;
+    static constexpr unsigned SPI_REVISION_PENDING = 1;
+    static constexpr unsigned SPI_ARTWORK_PENDING = 2;
+    mutable std::atomic_uint spi_notifications_pending{0};
+    std::chrono::steady_clock::time_point next_spi_notification;
     std::map<uint16_t, SPIAsset> spi_assets;
     std::map<uint16_t, SPIObject> spi_objects;
 #if DAB_ENABLE_DIAGNOSTICS
@@ -688,7 +695,11 @@ private:
 #if DAB_ENABLE_SPI
     void spi_object_event(const MOTDecoder::Object &object);
 
+    void process_spi_object(const MOTDecoder::Object &object);
+
     void spi_object_removed_event(uint16_t transport_id);
+
+    void process_spi_object_removed(uint16_t transport_id);
 
     void spi_update_event(const std::vector<SPIDecoder::ServiceInformation> &service_information, const std::vector<SPIDecoder::Programme> &programmes, const std::vector<SPIDecoder::ProgrammeGroup> &programme_groups);
 #endif
@@ -748,6 +759,14 @@ private:
 #endif
 
     void notify_property_changes(std::initializer_list<std::string_view> properties) const;
+
+    void notify_property_changes_now(std::initializer_list<std::string_view> properties, bool include_spi_artwork = true) const;
+
+#if DAB_ENABLE_SPI
+    void notify_spi_revision(bool include_artwork) const;
+
+    void flush_spi_notifications();
+#endif
 
     bool select_audio_service(uint16_t service_id, std::optional<uint8_t> component_id);
 

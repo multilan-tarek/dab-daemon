@@ -3,6 +3,8 @@
 #include <array>
 #include <chrono>
 #include <cctype>
+#include <cstring>
+#include <pthread.h>
 #include <format>
 #include <iterator>
 #include <optional>
@@ -11,6 +13,7 @@
 #include <string_view>
 #include <utility>
 #include <tuple>
+#include <unordered_map>
 #if DAB_ENABLE_SPI
 #include "../helper/logo_helper.h"
 #include "../helper/spi_group_helper.h"
@@ -23,7 +26,7 @@
 namespace {
 constexpr auto SIGNAL_STATUS_INTERVAL = std::chrono::milliseconds(500);
 #if DAB_ENABLE_AUDIO
-constexpr auto AUDIO_SIGNAL_STATUS_INTERVAL = std::chrono::milliseconds(100);
+constexpr auto AUDIO_SIGNAL_STATUS_INTERVAL = std::chrono::milliseconds(200);
 #endif
 #if DAB_ENABLE_DIAGNOSTICS && DAB_ENABLE_SLIDESHOW
 constexpr auto SLIDESHOW_STATISTICS_INTERVAL = std::chrono::milliseconds(250);
@@ -360,6 +363,10 @@ TunerHandler::~TunerHandler() {
         read_thread.join();
     }
 
+#if DAB_ENABLE_SPI
+    spi_worker.stop();
+#endif
+
     delete helper;
     delete fic_decoder;
 #if DAB_ENABLE_AAC
@@ -430,6 +437,40 @@ void TunerHandler::set_property_change_callback(const PropertyChangeCallback &ca
 }
 
 void TunerHandler::notify_property_changes(const std::initializer_list<std::string_view> properties) const {
+#if DAB_ENABLE_SPI
+    if (properties.size() == 1 && *properties.begin() == "SPIRevision") {
+        notify_spi_revision(true);
+        return;
+    }
+#endif
+    notify_property_changes_now(properties);
+}
+
+#if DAB_ENABLE_SPI
+void TunerHandler::notify_spi_revision(const bool include_artwork) const {
+    // Merge dependencies atomically: a later programme update must not hide
+    // a pending image update, including bytes replaced at the same path.
+    spi_notifications_pending.fetch_or(SPI_REVISION_PENDING | (include_artwork ? SPI_ARTWORK_PENDING : 0));
+}
+
+void TunerHandler::flush_spi_notifications() {
+    const auto now = std::chrono::steady_clock::now();
+    if (now < next_spi_notification) {
+        return;
+    }
+
+    const auto pending = spi_notifications_pending.exchange(0);
+    if (!pending) {
+        return;
+    }
+
+    next_spi_notification = now + std::chrono::milliseconds(500);
+    notify_property_changes_now({"SPIRevision"}, (pending & SPI_ARTWORK_PENDING) != 0);
+}
+#endif
+
+void TunerHandler::notify_property_changes_now(const std::initializer_list<std::string_view> properties, const bool include_spi_artwork) const {
+    (void)include_spi_artwork;
     const std::lock_guard lock(property_change_mutex);
 
     if (!property_change_callback || properties.size() == 0) {
@@ -464,7 +505,7 @@ void TunerHandler::notify_property_changes(const std::initializer_list<std::stri
         }
 #endif
 #if DAB_ENABLE_SPI
-        if (property == "SPIRevision") {
+        if (property == "SPIRevision" && include_spi_artwork) {
             property_names.emplace_back("ServiceLogos");
             property_names.emplace_back("SPIAssets");
             property_names.emplace_back("Services");
@@ -971,6 +1012,16 @@ std::vector<TunerHandler::ServiceLogo> TunerHandler::get_service_logos() const {
     const std::lock_guard lock(state_mutex);
     std::vector<ServiceLogo> result;
 
+    std::unordered_map<std::string_view, const SPIAsset *> assets_by_name;
+    assets_by_name.reserve(spi_assets.size());
+
+    for (const auto &asset: spi_assets | std::views::values) {
+        if (!asset.content_name.empty()) {
+            // Preserve the first matching asset in transport-id order.
+            assets_by_name.try_emplace(asset.content_name, &asset);
+        }
+    }
+
     for (const auto &service: spi_service_information) {
         if (service.data_service || service.multimedia.empty()) {
             continue;
@@ -979,11 +1030,8 @@ std::vector<TunerHandler::ServiceLogo> TunerHandler::get_service_logos() const {
         ServiceLogo logo{service.service_id, service.ecc, service.ensemble_id, service.multimedia};
 
         for (auto &multimedia: logo.multimedia) {
-            for (const auto &asset: spi_assets | std::views::values) {
-                if (!multimedia.url.empty() && multimedia.url == asset.content_name) {
-                    multimedia.path = asset.path;
-                    break;
-                }
+            if (const auto asset = assets_by_name.find(multimedia.url); asset != assets_by_name.end()) {
+                multimedia.path = asset->second->path;
             }
         }
 
@@ -2584,15 +2632,30 @@ void TunerHandler::try_restore_scan_service() {
 }
 #endif
 
-
 void TunerHandler::handle() {
+#if DAB_RECEIVER_REALTIME_PRIORITY > 0
+    const sched_param scheduling{.sched_priority = DAB_RECEIVER_REALTIME_PRIORITY};
+    const int scheduling_result = pthread_setschedparam(pthread_self(), SCHED_RR, &scheduling);
+    if (scheduling_result) {
+        logger.warning(std::format("Could not set receiver scheduling: {}", std::strerror(scheduling_result)));
+    } else {
+        logger.info(std::format("Receiver scheduling: SCHED_RR priority={}", DAB_RECEIVER_REALTIME_PRIORITY));
+    }
+#endif
+
     auto next_signal_status = std::chrono::steady_clock::now();
+#if DAB_ENABLE_AUDIO
+    auto previous_audio_status = next_signal_status;
+#endif
 #if DAB_ENABLE_DIAGNOSTICS
     auto next_hardware_status = next_signal_status;
 #endif
 
     while (running) {
         const auto now = std::chrono::steady_clock::now();
+        auto locked_at = now;
+        auto signal_done_at = now;
+        auto data_done_at = now;
         auto signal_status_interval = SIGNAL_STATUS_INTERVAL;
 #if DAB_ENABLE_AUDIO
         if (audio_codec.load() != AudioCodec::None) {
@@ -2605,11 +2668,13 @@ void TunerHandler::handle() {
         }
 #endif
         bool read_signal_status = false;
+        bool received_primary_data = false;
         TunerHelper::SignalStatus hardware_signal_status;
         int usb_error = LIBUSB_SUCCESS;
 
         {
             const std::lock_guard lock(tuner_mutex);
+            locked_at = std::chrono::steady_clock::now();
             const auto operation = helper->begin_operation(TunerHelper::RECEIVE_TIMEOUT);
             const auto signal_time = std::chrono::steady_clock::now();
             read_signal_status = signal_time >= next_signal_status || next_signal_status > signal_time + signal_status_interval;
@@ -2618,13 +2683,24 @@ void TunerHandler::handle() {
                 hardware_signal_status = helper->get_signal_status();
 #if DAB_ENABLE_AUDIO
                 const bool locked = hardware_signal_status.ofdm_lock && hardware_signal_status.fec_lock && hardware_signal_status.fec_sync;
-                audio_mute.update(locked, hardware_signal_status.msc_cer_valid, hardware_signal_status.msc_cer, std::chrono::steady_clock::now());
+                const bool was_muted = audio_mute.is_muted();
+                const auto status_time = std::chrono::steady_clock::now();
+                const auto status_gap = std::chrono::duration_cast<std::chrono::milliseconds>(status_time - previous_audio_status).count();
+                previous_audio_status = status_time;
+                audio_mute.update(locked, hardware_signal_status.msc_cer_valid, hardware_signal_status.msc_cer, status_time);
+
+                if (was_muted != audio_mute.is_muted()) {
+                    logger.info(std::format("Audio mute={} status_gap_ms={} locked={} cer_valid={} cer={}", audio_mute.is_muted(), status_gap, locked, hardware_signal_status.msc_cer_valid, hardware_signal_status.msc_cer));
+                }
 #endif
             }
 
             if (operation.succeeded()) {
-                helper->read_data();
+                signal_done_at = std::chrono::steady_clock::now();
+                received_primary_data = helper->read_data();
             }
+
+            data_done_at = std::chrono::steady_clock::now();
 
             usb_error = helper->take_usb_error();
 #if DAB_ENABLE_AUDIO
@@ -2653,7 +2729,7 @@ void TunerHandler::handle() {
 
         if (read_signal_status && usb_error == LIBUSB_SUCCESS) {
             signal_status_event(hardware_signal_status);
-            next_signal_status = now + signal_status_interval;
+            next_signal_status = signal_done_at + signal_status_interval;
         }
 
 #if DAB_ENABLE_DIAGNOSTICS
@@ -2664,6 +2740,10 @@ void TunerHandler::handle() {
 #endif
             next_hardware_status = now + std::chrono::seconds(1);
         }
+#endif
+
+#if DAB_ENABLE_SPI
+        flush_spi_notifications();
 #endif
 
 #if DAB_ENABLE_SCAN
@@ -2680,7 +2760,19 @@ void TunerHandler::handle() {
         update_background_data();
 #endif
 
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        const auto finished_at = std::chrono::steady_clock::now();
+        if (finished_at - now >= std::chrono::milliseconds(200)) {
+            const auto elapsed_us = [](const auto start, const auto end) {
+                return std::chrono::duration_cast<std::chrono::microseconds>(end - start).count();
+            };
+            logger.warning(std::format("Slow receive cycle lock_us={} signal_us={} data_us={} post_us={} total_us={}", elapsed_us(now, locked_at), elapsed_us(locked_at, signal_done_at), elapsed_us(signal_done_at, data_done_at), elapsed_us(data_done_at, finished_at), elapsed_us(now, finished_at)));
+        }
+
+        // USB reads and decoding already pace busy audio cycles. Do not delay
+        // the next FIFO drain by another 20 ms after consuming a full block.
+        if (!received_primary_data) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
     }
 }
 
@@ -3021,6 +3113,15 @@ void TunerHandler::background_packet_event(const std::vector<uint8_t> &data) {
 
 #if DAB_ENABLE_SPI
 void TunerHandler::spi_object_event(const MOTDecoder::Object &object) {
+    if (!spi_worker.submit([this, object] {
+            process_spi_object(object);
+        },
+                           object.body.size())) {
+        spi_logger.warning("SPI work queue full; discarded MOT object");
+    }
+}
+
+void TunerHandler::process_spi_object(const MOTDecoder::Object &object) {
     const bool spi_object = object.content_type == 7 && object.content_subtype <= 2;
     SPIDecoder::ProcessResult process_result;
     std::string decode_status = "MOT object";
@@ -3082,7 +3183,7 @@ void TunerHandler::spi_object_event(const MOTDecoder::Object &object) {
         }
 
         if (object_changed) {
-            notify_property_changes({"SPIRevision"});
+            notify_spi_revision(false);
         }
         return;
     }
@@ -3096,7 +3197,7 @@ void TunerHandler::spi_object_event(const MOTDecoder::Object &object) {
         }
 
         if (object_changed) {
-            notify_property_changes({"SPIRevision"});
+            notify_spi_revision(false);
         }
         return;
     }
@@ -3159,9 +3260,18 @@ void TunerHandler::spi_object_event(const MOTDecoder::Object &object) {
 
 #if DAB_ENABLE_SPI
 void TunerHandler::spi_object_removed_event(const uint16_t transport_id) {
+    if (!spi_worker.submit([this, transport_id] {
+            process_spi_object_removed(transport_id);
+        })) {
+        spi_logger.warning("SPI work queue full; discarded removal");
+    }
+}
+
+void TunerHandler::process_spi_object_removed(const uint16_t transport_id) {
     spi_decoder->remove(transport_id);
     std::string path;
     bool changed = false;
+    bool asset_removed = false;
 
     {
         const std::lock_guard lock(state_mutex);
@@ -3171,6 +3281,7 @@ void TunerHandler::spi_object_removed_event(const uint16_t transport_id) {
         if (asset != spi_assets.end()) {
             path = asset->second.path;
             spi_assets.erase(asset);
+            asset_removed = true;
             changed = true;
         }
 
@@ -3185,7 +3296,7 @@ void TunerHandler::spi_object_removed_event(const uint16_t transport_id) {
     }
 
     if (changed) {
-        notify_property_changes({"SPIRevision"});
+        notify_spi_revision(asset_removed);
     }
 }
 #endif
@@ -3194,16 +3305,26 @@ void TunerHandler::spi_object_removed_event(const uint16_t transport_id) {
 #if DAB_ENABLE_SPI
 void TunerHandler::spi_update_event(const std::vector<SPIDecoder::ServiceInformation> &service_information, const std::vector<SPIDecoder::Programme> &programmes, const std::vector<SPIDecoder::ProgrammeGroup> &programme_groups) {
     bool changed = false;
+    bool service_information_changed = false;
 
     {
         const std::lock_guard lock(state_mutex);
 #if DAB_ENABLE_DIAGNOSTICS
         spi_data_updates++;
 #endif
-        changed = spi_service_information != service_information || spi_programmes != programmes || spi_programme_groups != programme_groups;
-        spi_service_information = service_information;
-        spi_programmes = programmes;
-        spi_programme_groups = programme_groups;
+        service_information_changed = spi_service_information != service_information;
+        const bool programmes_changed = spi_programmes != programmes;
+        const bool groups_changed = spi_programme_groups != programme_groups;
+        changed = service_information_changed || programmes_changed || groups_changed;
+        if (service_information_changed) {
+            spi_service_information = service_information;
+        }
+        if (programmes_changed) {
+            spi_programmes = programmes;
+        }
+        if (groups_changed) {
+            spi_programme_groups = programme_groups;
+        }
 
         if (changed) {
             spi_revision++;
@@ -3211,12 +3332,12 @@ void TunerHandler::spi_update_event(const std::vector<SPIDecoder::ServiceInforma
     }
 
 #if DAB_ENABLE_LOGO_CACHE
-    if (changed) {
+    if (service_information_changed) {
         cache_service_logos();
     }
 #endif
     if (changed) {
-        notify_property_changes({"SPIRevision"});
+        notify_spi_revision(service_information_changed);
     }
 }
 #endif
@@ -3551,11 +3672,19 @@ void TunerHandler::ensemble_data_event(const FICDecoder::Ensemble &ensemble) {
 
 void TunerHandler::ensemble_status_data_event(const FICDecoder::EnsembleStatus &ensemble_status) {
     FICDecoder::EnsembleStatus previous_status;
+    bool announce_status = false;
 
     {
         const std::lock_guard lock(state_mutex);
         previous_status = this->ensemble_status;
         this->ensemble_status = ensemble_status;
+        auto comparable_status = previous_status;
+        comparable_status.cif_counter = ensemble_status.cif_counter;
+        const auto now = std::chrono::steady_clock::now();
+        if (comparable_status != ensemble_status || now >= next_ensemble_progress_notification) {
+            announce_status = true;
+            next_ensemble_progress_notification = now + std::chrono::milliseconds(500);
+        }
         if (previous_status.ensemble_id != ensemble_status.ensemble_id || previous_status.ecc != ensemble_status.ecc ||
             previous_status.service_count != ensemble_status.service_count || previous_status.services_found != ensemble_status.services_found ||
             previous_status.reconfiguration_counter != ensemble_status.reconfiguration_counter) {
@@ -3581,12 +3710,18 @@ void TunerHandler::ensemble_status_data_event(const FICDecoder::EnsembleStatus &
 #endif
     }
 
-    notify_property_changes({"EnsembleStatus"});
+    // Coalesce CIF-only progress, while identity, alarms and reconfiguration
+    // changes retain immediate notifications. Getters always return current data.
+    if (announce_status) {
+        notify_property_changes({"EnsembleStatus"});
+    }
 
 #if DAB_ENABLE_SPI && DAB_ENABLE_LOGO_CACHE
     if (previous_status.ecc != ensemble_status.ecc || previous_status.ensemble_id != ensemble_status.ensemble_id) {
-        load_cached_service_logos();
-        cache_service_logos();
+        spi_worker.submit([this] {
+            load_cached_service_logos();
+            cache_service_logos();
+        });
     }
 #endif
 
@@ -3650,10 +3785,13 @@ void TunerHandler::service_data_event(const FICDecoder::Service &service) {
     }
 
 #if DAB_ENABLE_SPI && DAB_ENABLE_LOGO_CACHE
-    if (service.ecc != 0 && service.ecc != ensemble_status.ecc) {
-        load_cached_service_logos();
-    }
-    cache_service_logos();
+    const bool load_cache = service.ecc != 0 && service.ecc != ensemble_status.ecc;
+    spi_worker.submit([this, load_cache] {
+        if (load_cache) {
+            load_cached_service_logos();
+        }
+        cache_service_logos();
+    });
 #endif
 
     if (selected_service) {
@@ -3948,7 +4086,7 @@ void TunerHandler::date_time_data_event(const FICDecoder::DateTime &date_time) {
         const sys_seconds timestamp = sys_days{day} + hours{date_time.hour} + minutes{date_time.minute} + seconds{date_time.second};
         const int64_t unix_time = timestamp.time_since_epoch().count();
 #if DAB_ENABLE_SPI
-        spi_decoder->expire(unix_time);
+        spi_worker.submit([this, unix_time] { spi_decoder->expire(unix_time); });
 #endif
 #if DAB_ENABLE_SLIDESHOW
         slideshow_decoder->update_time(unix_time);
@@ -4597,28 +4735,30 @@ void TunerHandler::maybe_notify_data_path_statistics() {
 #if DAB_ENABLE_SPI
 void TunerHandler::reset_spi() {
     spi_mot_decoder->reset();
-    bool changed = false;
+    spi_worker.reset([this] {
+        bool changed = false;
 
-    {
-        const std::lock_guard lock(state_mutex);
-        changed = !spi_service_information.empty() || !spi_programmes.empty() || !spi_programme_groups.empty() || !spi_assets.empty() || !spi_objects.empty();
-        spi_service_information.clear();
-        spi_programmes.clear();
-        spi_programme_groups.clear();
-        spi_assets.clear();
-        spi_objects.clear();
+        {
+            const std::lock_guard lock(state_mutex);
+            changed = !spi_service_information.empty() || !spi_programmes.empty() || !spi_programme_groups.empty() || !spi_assets.empty() || !spi_objects.empty();
+            spi_service_information.clear();
+            spi_programmes.clear();
+            spi_programme_groups.clear();
+            spi_assets.clear();
+            spi_objects.clear();
 #if DAB_ENABLE_LOGO_CACHE
-        changed = changed || !cached_service_logos.empty();
-        cached_service_logos.clear();
+            changed = changed || !cached_service_logos.empty();
+            cached_service_logos.clear();
 #endif
 
-        if (changed) {
-            spi_revision++;
+            if (changed) {
+                spi_revision++;
+            }
         }
-    }
 
-    spi_decoder->reset();
-    spi_file->clear();
+        spi_decoder->reset();
+        spi_file->clear();
+    });
 }
 #endif
 

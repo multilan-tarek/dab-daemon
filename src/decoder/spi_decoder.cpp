@@ -9,7 +9,8 @@
 namespace {
 class BitReader {
 public:
-    explicit BitReader(const std::vector<uint8_t> &data) : data(data) {
+    explicit BitReader(const std::vector<uint8_t> &data)
+        : data(data) {
     }
 
     bool read(const size_t count, uint32_t &value) {
@@ -121,9 +122,7 @@ SPIDecoder::SPIDecoder(const UpdateCallback &update_callback) {
 
 void SPIDecoder::reset() {
     objects.clear();
-    services.clear();
-    programmes.clear();
-    programme_groups.clear();
+    rebuild(SERVICES_CHANGED | PROGRAMMES_CHANGED | GROUPS_CHANGED);
     publish();
 }
 
@@ -175,9 +174,12 @@ SPIDecoder::ProcessResult SPIDecoder::process(const uint16_t transport_id, const
     result.programmes = static_cast<uint32_t>(object.programmes.size());
     result.programme_groups = static_cast<uint32_t>(object.programme_groups.size());
 
+    uint8_t changes = affected_values(object);
+
     if (!content_name.empty()) {
         for (auto iterator = objects.begin(); iterator != objects.end();) {
             if (iterator->first != transport_id && iterator->second.content_subtype == content_subtype && iterator->second.content_name == content_name) {
+                changes |= affected_values(iterator->second);
                 iterator = objects.erase(iterator);
             } else {
                 ++iterator;
@@ -185,28 +187,40 @@ SPIDecoder::ProcessResult SPIDecoder::process(const uint16_t transport_id, const
         }
     }
 
+    const auto previous = objects.find(transport_id);
+
+    if (previous != objects.end()) {
+        changes |= affected_values(previous->second);
+    }
+
     objects[transport_id] = std::move(object);
-    rebuild();
+    rebuild(changes);
     publish();
     return result;
 }
 
 void SPIDecoder::remove(const uint16_t transport_id) {
-    if (objects.erase(transport_id) == 0) {
+    const auto object = objects.find(transport_id);
+
+    if (object == objects.end()) {
         return;
     }
 
-    rebuild();
+    const uint8_t changes = affected_values(object->second);
+    objects.erase(object);
+    rebuild(changes);
     publish();
 }
 
 void SPIDecoder::expire(const int64_t timestamp) {
     bool changed = false;
+    uint8_t changes = 0;
 
     for (auto object_iterator = objects.begin(); object_iterator != objects.end();) {
         ObjectState &object = object_iterator->second;
 
         if (object.expiry != 0 && object.expiry <= timestamp) {
+            changes |= affected_values(object);
             object_iterator = objects.erase(object_iterator);
             changed = true;
             continue;
@@ -214,6 +228,7 @@ void SPIDecoder::expire(const int64_t timestamp) {
 
         for (auto expiry_iterator = object.programme_expiry.begin(); expiry_iterator != object.programme_expiry.end();) {
             if (expiry_iterator->second != 0 && expiry_iterator->second <= timestamp) {
+                changes |= PROGRAMMES_CHANGED;
                 object.programmes.erase(expiry_iterator->first);
                 expiry_iterator = object.programme_expiry.erase(expiry_iterator);
                 changed = true;
@@ -229,8 +244,26 @@ void SPIDecoder::expire(const int64_t timestamp) {
         return;
     }
 
-    rebuild();
+    rebuild(changes);
     publish();
+}
+
+uint8_t SPIDecoder::affected_values(const ObjectState &object) {
+    uint8_t changes = 0;
+
+    if (!object.services.empty()) {
+        changes |= SERVICES_CHANGED;
+    }
+
+    if (!object.programmes.empty()) {
+        changes |= PROGRAMMES_CHANGED;
+    }
+
+    if (!object.programme_groups.empty()) {
+        changes |= GROUPS_CHANGED;
+    }
+
+    return changes;
 }
 
 bool SPIDecoder::parse_object(const std::vector<uint8_t> &data, Node &root, std::map<uint8_t, std::string> &tokens, std::string &default_language) const {
@@ -899,10 +932,23 @@ void SPIDecoder::process_group_information(const Node &root, const std::map<uint
     }
 }
 
-void SPIDecoder::rebuild() {
-    services.clear();
-    programmes.clear();
-    programme_groups.clear();
+void SPIDecoder::rebuild(uint8_t changes) {
+    // Programme memberships also contribute derived groups.
+    if (changes & PROGRAMMES_CHANGED) {
+        changes |= GROUPS_CHANGED;
+    }
+
+    if (changes & SERVICES_CHANGED) {
+        services.clear();
+    }
+
+    if (changes & PROGRAMMES_CHANGED) {
+        programmes.clear();
+    }
+
+    if (changes & GROUPS_CHANGED) {
+        programme_groups.clear();
+    }
 
     const auto merge_group = [this](const ProgrammeGroup &group) {
         const auto existing = std::ranges::find_if(programme_groups, [&](const auto &entry) {
@@ -918,34 +964,83 @@ void SPIDecoder::rebuild() {
     };
 
     for (const auto &object: objects | std::views::values) {
-        for (const auto &[key, service]: object.services) {
-            merge_service_information(services[key], service);
+        if (changes & SERVICES_CHANGED) {
+            for (const auto &[key, service]: object.services) {
+                merge_service_information(services[key], service);
+            }
         }
 
-        for (const auto &[key, programme]: object.programmes) {
-            merge_programme(programmes[key], programme);
+        if (changes & PROGRAMMES_CHANGED) {
+            for (const auto &[key, programme]: object.programmes) {
+                merge_programme(programmes[key], programme);
+            }
         }
 
-        for (const auto &[key, group]: object.programme_groups) {
+        if (changes & GROUPS_CHANGED) {
+            for (const auto &[key, group]: object.programme_groups) {
+                merge_group(group);
+            }
+        }
+    }
+
+    if (changes & GROUPS_CHANGED) {
+        std::vector<GroupMembership> memberships;
+
+        for (const auto &programme: programmes | std::views::values) {
+            merge_vector(memberships, programme.memberships);
+        }
+
+        for (const auto &group: programme_groups | std::views::values) {
+            merge_vector(memberships, group.memberships);
+        }
+
+        for (const auto &membership: memberships) {
+            ProgrammeGroup group;
+            group.id = membership.id;
+            group.short_id = membership.short_id;
             merge_group(group);
         }
     }
 
-    std::vector<GroupMembership> memberships;
+    if (changes & SERVICES_CHANGED) {
+        auto values = std::make_shared<std::vector<ServiceInformation>>();
+        values->reserve(services.size());
 
-    for (const auto &programme: programmes | std::views::values) {
-        merge_vector(memberships, programme.memberships);
+        for (const auto &[key, service]: services) {
+            values->push_back(service);
+        }
+
+        service_values = std::move(values);
     }
 
-    for (const auto &group: programme_groups | std::views::values) {
-        merge_vector(memberships, group.memberships);
+    if (changes & PROGRAMMES_CHANGED) {
+        auto values = std::make_shared<std::vector<Programme>>();
+        values->reserve(programmes.size());
+
+        for (const auto &[key, programme]: programmes) {
+            values->push_back(programme);
+        }
+
+        std::ranges::sort(*values, [](const Programme &left, const Programme &right) {
+            if (left.start_time == right.start_time) {
+                return left.service_id < right.service_id;
+            }
+
+            return left.start_time < right.start_time;
+        });
+
+        programme_values = std::move(values);
     }
 
-    for (const auto &membership: memberships) {
-        ProgrammeGroup group;
-        group.id = membership.id;
-        group.short_id = membership.short_id;
-        merge_group(group);
+    if (changes & GROUPS_CHANGED) {
+        auto values = std::make_shared<std::vector<ProgrammeGroup>>();
+        values->reserve(programme_groups.size());
+
+        for (const auto &[key, group]: programme_groups) {
+            values->push_back(group);
+        }
+
+        group_values = std::move(values);
     }
 }
 
@@ -954,32 +1049,9 @@ void SPIDecoder::publish() const {
         return;
     }
 
-    std::vector<ServiceInformation> service_values;
-    std::vector<Programme> programme_values;
-    std::vector<ProgrammeGroup> group_values;
-    service_values.reserve(services.size());
-    programme_values.reserve(programmes.size());
-    group_values.reserve(programme_groups.size());
-
-    for (const auto &[key, service]: services) {
-        service_values.push_back(service);
-    }
-
-    for (const auto &[key, programme]: programmes) {
-        programme_values.push_back(programme);
-    }
-
-    for (const auto &[key, group]: programme_groups) {
-        group_values.push_back(group);
-    }
-
-    std::ranges::sort(programme_values, [](const Programme &left, const Programme &right) {
-        if (left.start_time == right.start_time) {
-            return left.service_id < right.service_id;
-        }
-
-        return left.start_time < right.start_time;
-    });
-
-    update_callback(service_values, programme_values, group_values);
+    // Keep this publication alive if its callback re-enters the decoder.
+    const auto services_snapshot = service_values;
+    const auto programmes_snapshot = programme_values;
+    const auto groups_snapshot = group_values;
+    update_callback(*services_snapshot, *programmes_snapshot, *groups_snapshot);
 }

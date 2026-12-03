@@ -2,6 +2,7 @@
 #define AUDIO_PIPE_H
 
 #include <cstdint>
+#include <chrono>
 #include <string>
 #include <vector>
 #include "logger.h"
@@ -23,6 +24,8 @@ public:
 private:
     std::string path;
     int file_descriptor = -1;
+    uint64_t dropped_frames = 0;
+    std::chrono::steady_clock::time_point next_overflow_log{};
     Logger logger{"AUDIO"};
 
     void create();

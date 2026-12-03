@@ -50,6 +50,14 @@ void AudioPipe::write(const std::vector<uint8_t> &data) {
         }
 
         if (written < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            dropped_frames++;
+            const auto now = std::chrono::steady_clock::now();
+
+            if (now >= next_overflow_log) {
+                logger.warning(std::format("FIFO full; dropped_frames={} remaining_bytes={}", dropped_frames, data.size() - offset));
+                next_overflow_log = now + std::chrono::seconds(1);
+            }
+
             return;
         }
 

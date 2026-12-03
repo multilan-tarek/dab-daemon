@@ -3,7 +3,9 @@
 
 namespace {
 constexpr auto AUDIO_RECOVERY_TIME = std::chrono::milliseconds(300);
-constexpr auto AUDIO_STATUS_TIMEOUT = std::chrono::milliseconds(250);
+// USB status snapshots can be 280-358 ms apart on the Combox while lock and
+// CER stay good. Keep stale-state protection beyond that measured jitter.
+constexpr auto AUDIO_STATUS_TIMEOUT = std::chrono::milliseconds(500);
 constexpr uint32_t AUDIO_MUTE_CER = DAB_ANTENNA_LEVEL_CER_THRESHOLDS[0];
 constexpr uint32_t AUDIO_RECOVERY_CER = DAB_ANTENNA_LEVEL_CER_THRESHOLDS[1];
 }

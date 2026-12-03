@@ -17,8 +17,8 @@ typedef unsigned char data_t;
 #define PRIM (rs->prim)
 #define IPRIM (rs->iprim)
 #define PAD (rs->pad)
+#define SYNDROME_LOOKUP (rs->syndrome_lookup)
 #define A0 (NN)
-
 
 
 

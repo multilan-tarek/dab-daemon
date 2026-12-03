@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 #include "../helper/partial.h"
+#include "../helper/dbus_text.h"
 
 namespace {
 using DBusService = sdbus::Struct<uint16_t, std::string, std::string, uint8_t, uint8_t, bool, uint16_t, std::string, std::string, std::string, std::vector<std::string>, std::vector<std::string>, std::string>;
@@ -551,7 +552,7 @@ DBusHandler::DBusHandler(const int id, const std::unique_ptr<sdbus::IConnection>
             std::vector<DBusSlideShowItem> result;
 
             for (const auto &item: this->tuner_handler->get_slideshow_items()) {
-                result.emplace_back(make_dbus_struct(item.transport_id, item.content_name, item.path, item.trigger_time_present, item.trigger_now, item.trigger_time, item.expire_time_present, item.expire_time, item.category_id, item.slide_id, item.category_title, item.click_through_url, item.alternative_location_url, item.alert, item.active));
+                result.emplace_back(make_dbus_struct(item.transport_id, make_dbus_text(item.content_name), item.path, item.trigger_time_present, item.trigger_now, item.trigger_time, item.expire_time_present, item.expire_time, item.category_id, item.slide_id, make_dbus_text(item.category_title), make_dbus_text(item.click_through_url), make_dbus_text(item.alternative_location_url), item.alert, item.active));
             }
 
             return result;
