@@ -41,6 +41,8 @@ pkg_check_modules(LIBUSB REQUIRED IMPORTED_TARGET libusb-1.0)
 
 set(DAB_SOURCES
         src/main.cpp
+        src/config/runtime_options.cpp
+        src/config/runtime_options.h
         src/handler/usb_handler.cpp
         src/handler/usb_handler.h
         src/handler/main_handler.cpp
@@ -193,6 +195,21 @@ if(DAB_ENABLE_SPI OR DAB_ENABLE_JOURNALINE)
 endif()
 
 include(CTest)
+if(BUILD_TESTING AND (DAB_ENABLE_AAC OR DAB_ENABLE_MP2))
+    add_executable(dab_audio_pipe_tests tests/audio_pipe_test.cpp src/helper/audio_pipe.cpp src/helper/logger.cpp)
+    target_link_libraries(dab_audio_pipe_tests PRIVATE Threads::Threads)
+    add_test(NAME audio_pipe COMMAND dab_audio_pipe_tests)
+endif()
+if(BUILD_TESTING)
+    add_executable(dab_runtime_options_tests tests/runtime_options_test.cpp src/config/runtime_options.cpp)
+    add_test(NAME runtime_options COMMAND dab_runtime_options_tests)
+    add_test(NAME cli_help COMMAND dab_deamon --help)
+    add_test(NAME cli_buffer_invalid COMMAND dab_deamon --audio-buffer-kib 16385)
+    add_test(NAME cli_buffer_missing COMMAND dab_deamon --audio-buffer-kib)
+    add_test(NAME cli_buffer_malformed COMMAND dab_deamon --audio-buffer-kib 256junk)
+    add_test(NAME cli_buffer_duplicate COMMAND dab_deamon --audio-buffer-kib 256 --audio-buffer-kib 512)
+    set_tests_properties(cli_buffer_invalid cli_buffer_missing cli_buffer_malformed cli_buffer_duplicate PROPERTIES WILL_FAIL TRUE)
+endif()
 if(BUILD_TESTING AND (DAB_ENABLE_AAC OR DAB_ENABLE_MP2))
     add_executable(dab_audio_mute_timing_tests tests/audio_mute_timing_test.cpp src/helper/audio_mute.cpp)
     target_include_directories(dab_audio_mute_timing_tests PRIVATE src/helper)

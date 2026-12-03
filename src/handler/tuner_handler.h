@@ -15,6 +15,7 @@
 #include <thread>
 #include <vector>
 #include "../config/features.h"
+#include "../config/runtime_options.h"
 #include "../decoder/dynamic_label_decoder.h"
 #include "../decoder/fic_decoder.h"
 #include "../decoder/pad_decoder.h"
@@ -190,7 +191,7 @@ public:
 
     using PropertyChangeCallback = std::function<void(const std::vector<std::string> &)>;
 
-    TunerHandler(int id, libusb_device_handle *device_handle);
+    TunerHandler(int id, libusb_device_handle *device_handle, const RuntimeOptions &options = {});
 
     ~TunerHandler();
 
@@ -526,6 +527,7 @@ private:
     std::string ensemble_label;
     std::string ensemble_short_label;
     EnsembleCache ensemble_cache;
+    const int receiver_priority;
     std::map<uint16_t, FICDecoder::Service> services;
     std::vector<FICDecoder::Service> published_services;
     bool services_ready = false;

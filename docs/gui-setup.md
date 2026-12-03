@@ -1,55 +1,22 @@
-# Demo Application Setup
+# Demo application setup
 
-## Requirements
-
-- Linux with a graphical desktop session
-- Python 3.11 or newer
-- PyQt6 6.7 or newer
-- dbus-next 0.2.3 or newer
-- mpv available in PATH (only for audio playback)
-
-## Virtual environment
-
-Create a venv in the project root folder:
+Requires a Linux desktop, Python 3.11+ and `mpv` for audio playback.
 
 ```sh
-python -m venv .venv
-```
-
-Activate the venv:
-
-```sh
+python3 -m venv .venv
 source .venv/bin/activate
+pip install -r tools/requirements.txt
+python tools/dabctl.py
 ```
 
-**OR** if you use fish:
+For fish, activate with `source .venv/bin/activate.fish`.
 
-```sh
-source .venv/bin/activate.fish
-```
+Install `mpv` with your package manager:
 
-## Install requirements
+| Distribution | Command |
+| --- | --- |
+| Debian/Ubuntu | `sudo apt install mpv` |
+| Fedora | `sudo dnf install mpv` |
+| Arch | `sudo pacman -S mpv` |
 
-Install the python requirements to the venv:
-
-```sh
-pip install tools/requirements.txt
-```
-
-If you need audio, `mpv` is required.
-
-Arch:
-
-```sh
-sudo pacman -S mpv
-```
-
-Debian/Ubuntu:
-```sh
-sudo apt install mpv
-```
-
-Fedora:
-```sh
-sudo dnf install mpv
-```
+Start the daemon in the same desktop session. See the [GUI guide](gui-details.md).

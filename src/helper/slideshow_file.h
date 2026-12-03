@@ -8,7 +8,7 @@
 
 class SlideShowFile {
 public:
-    explicit SlideShowFile(int tuner_id);
+    explicit SlideShowFile(int tuner_id, const std::string &runtime_directory = "/tmp/dab-daemon");
 
     ~SlideShowFile();
 

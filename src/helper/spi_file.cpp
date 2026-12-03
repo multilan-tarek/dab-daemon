@@ -3,9 +3,9 @@
 #include <format>
 #include <fstream>
 
-SPIFile::SPIFile(const int tuner_id) {
+SPIFile::SPIFile(const int tuner_id, const std::string &runtime_directory) {
     logger.set_id(tuner_id);
-    directory = std::format("/tmp/dab-daemon/tuner-{}/spi", tuner_id);
+    directory = (std::filesystem::path(runtime_directory) / std::format("tuner-{}/spi", tuner_id)).string();
     std::filesystem::create_directories(directory);
 }
 

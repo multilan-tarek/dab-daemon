@@ -8,9 +8,10 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-AudioPipe::AudioPipe(const int tuner_id) {
+AudioPipe::AudioPipe(const int tuner_id, const int buffer_bytes, const std::string &runtime_directory)
+    : buffer_bytes(buffer_bytes) {
     logger.set_id(tuner_id);
-    path = std::format("/tmp/dab-daemon/tuner-{}/audio", tuner_id);
+    path = (std::filesystem::path(runtime_directory) / std::format("tuner-{}/audio", tuner_id)).string();
     create();
 }
 
@@ -32,7 +33,12 @@ void AudioPipe::write(const std::vector<uint8_t> &data) {
             return;
         }
 
-        logger.info(std::format("Connected: {}", path));
+        if (buffer_bytes > 0 && fcntl(file_descriptor, F_SETPIPE_SZ, buffer_bytes) < 0) {
+            logger.warning(std::format("Cannot resize audio FIFO to {} bytes: {}; retaining current capacity", buffer_bytes, std::strerror(errno)));
+        }
+
+        const int effective_bytes = fcntl(file_descriptor, F_GETPIPE_SZ);
+        logger.info(std::format("Connected: {} requested_buffer_bytes={} effective_buffer_bytes={}", path, buffer_bytes, effective_bytes));
     }
 
     size_t offset = 0;

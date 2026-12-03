@@ -1,6 +1,8 @@
 #include <atomic>
+#include <iostream>
 #include <csignal>
-#include <string_view>
+#include <exception>
+#include "config/runtime_options.h"
 #include "handler/main_handler.h"
 #include "helper/logger.h"
 
@@ -13,10 +15,28 @@ void signal_handler(const int signal) {
 }
 
 int main(const int argc, char *argv[]) {
-    for (int i = 1; i < argc; i++) {
-        if (std::string_view(argv[i]) == "--debug") {
-            Logger::set_level(LogLevel::DEBUG);
-        }
+    RuntimeOptions options;
+
+    try {
+        options = parse_runtime_options(argc, argv);
+    } catch (const std::exception &error) {
+        std::cerr << error.what() << '\n';
+        return 2;
+    }
+
+    if (options.help) {
+        std::cout << "Usage: dab_deamon [--debug] [--audio-buffer-kib KIB] [--receiver-priority N]\n"
+                     "                  [--runtime-dir DIR] [--cache-dir DIR]\n"
+                     "--audio-buffer-kib 0-16384: per-tuner encoded FIFO; 0 keeps the OS default.\n"
+                     "--receiver-priority 0-99: receiver-only SCHED_RR; 0 disables it. Default: build setting.\n"
+                     "--runtime-dir: absolute path for FIFOs, SlideShow and SPI; default /tmp/dab-daemon.\n"
+                     "--cache-dir: absolute cache root; default XDG_CACHE_HOME/dab-daemon or HOME/.cache/dab-daemon.\n"
+                     "The OS may round or reject FIFO sizes; effective capacity is logged.\n";
+        return 0;
+    }
+
+    if (options.debug) {
+        Logger::set_level(LogLevel::DEBUG);
     }
 
     const Logger logger{"MAIN"};
@@ -25,7 +45,7 @@ int main(const int argc, char *argv[]) {
     std::signal(SIGINT, signal_handler);
     std::signal(SIGTERM, signal_handler);
 
-    const auto main_handler = new MainHandler();
+    const auto main_handler = new MainHandler(options);
 
     while (running) {
         main_handler->handle();

@@ -28,11 +28,8 @@ Signature: `(qssyybqsssasass)`
 
 Scan results have an empty `logo_path`.
 
-The active `Tuner1.Service` uses the selected audio component's subchannel,
-bitrate, protection and codec. Station names remain programme labels.
-`Tuner1.Services` and stored ensembles describe primary audio components.
-Read `Tuner1.AudioComponent` for the active SCIdS; `ServiceComponent` records
-and their signatures are unchanged.
+`Tuner1.Service` describes active audio; `Tuner1.Services` and stored ensembles
+describe primary audio. `Tuner1.AudioComponent` reports the active SCIdS.
 
 ## EnsembleEntry
 
@@ -48,8 +45,7 @@ Signature: `(suqyssa(qssyybqsssasass))`
 | 5 | `short_label` | `s` | Short name |
 | 6 | `services` | `a(qssyybqsssasass)` | Last complete [Service](#service) list; empty if not yet known |
 
-Station data is replaced only after complete reception. Stored service records
-have an empty `logo_path`; the current `Service` and `Services` provide resolved logo paths.
+Stored services have no `logo_path`; use the current `Service` or `Services` for logos.
 
 ## EnsembleStatus
 

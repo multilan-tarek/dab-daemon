@@ -1,81 +1,52 @@
 # DAB Daemon
 
-A Linux DAB/DAB+ receiver daemon for the **wRadio C100**, a chip that can be found in many DAB dongles for Android radios.\
-The daemon provides a D-Bus API for easy integration.
+Linux DAB/DAB+ receiver daemon for **wRadio C100** USB dongles, with a D-Bus API
+and a Python demo application.
 
-A demo application can be found in the `tools` folder.
-
-![DAB Daemon receiving Energy on ensemble 5C](docs/images/overview.png)
+![DAB Daemon](docs/images/overview.png)
 
 ## Features
 
-- AAC and MPEG Layer II audio output via FIFO
-- DLS radio text
-- DL+ title, artist and album information
-- Unicode service and ensemble names
-- SlideShow images with categories, display timing and expiry metadata
-- Journaline pages and menus
-- Full and fast scanning
-- Ensemble, service and component discovery
-- Primary and secondary programme audio selection over D-Bus
-- SPI service information and program schedules
-- Automatic SPI reception alongside audio
-- Persistent ensemble and station database
-- Station logos with caching
-- TPEG service information, TEC traffic events and TFP traffic flow matrices
-- TMC location references and raw TPEG transport frame inspection
-- Alternative frequencies and ensembles
-- Program type (PTY) and language metadata
-- Linked services with hard and soft links
-- Announcement signaling
-- Emergency warning signaling
-- Fast Information Data Channel reception
-- Date and time
-- Signal quality, antenna level and reception error statistics
-- Audio decoder statistics, CRC errors and dropout counters
-- FIC history with decoded fields and raw FIG data
-- Packet data, MOT and SlideShow reception statistics
-- Hardware access timeouts and asynchronous tuning
-- D-Bus control, properties and change notifications
-- Support for multiple tuners
-- USB device discovery, hotplug handling and recovery
-- Compile-time feature selection
+- AAC and MPEG Layer II audio via FIFO
+- Radio text, DL+, station logos and SlideShow
+- SPI/EPG, Journaline and TPEG traffic information
+- Scanning, audio component selection and a persistent station database
+- Service linking, alternative frequencies, announcements, EWS and FIDC
+- Signal readings and reception diagnostics
+- Multiple receivers, USB hotplug and recovery
 
----
+## Build and run
 
-## Getting started
-
-[Build the daemon](docs/building.md), connect the receiver, then start the daemon:
+Install the [build requirements](docs/building.md#requirements), then run:
 
 ```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
 ./build/dab_deamon
 ```
 
-[Prepare and activate a virtual environment](docs/gui-setup.md), then start the demo application in a second terminal:
+[Startup options and data paths](docs/building.md#runtime-options)
+
+## Demo application
+
+Follow the [setup](docs/gui-setup.md), then start in a second terminal:
 
 ```sh
+source .venv/bin/activate
 python tools/dabctl.py
 ```
 
-Select a channel/ensemble that you can receive in your area and click `Tune channel`:
+Choose a channel, click `Tune channel`, then double-click a station in `Services`.
 
-![Tuning to channel/ensemble 5C](docs/images/tuning-channel.png)
+[GUI guide](docs/gui-details.md)
 
-Open the tab `Services` and double-click on a service:
+## D-Bus
 
-![Tuning to service/station Dlf](docs/images/tuning-service.png)
-
-The selected service should play after a short moment.
-
-[More details](docs/gui-details.md) about the demo application
-
----
-
-## D-Bus API
-
-The daemon is available on the session bus as `de.multilan.dabdaemon`.\
-Each receiver has its own tuner object for tuning, scans, broadcast data and audio output through a FIFO.
-`Ensembles` keeps known stations across restarts and updates during scans and normal reception.
-State changes are reported through property updates.
+| Item | Value |
+| --- | --- |
+| Bus | Session bus |
+| Service | `de.multilan.dabdaemon` |
+| Manager | `/de/multilan/dabdaemon` |
+| Tuner | `/de/multilan/dabdaemon/tuner<id>` |
 
 [API reference](docs/dbus-api.md) · [Data types](docs/dbus-types.md)

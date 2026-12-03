@@ -8,7 +8,7 @@
 
 class SPIFile {
 public:
-    explicit SPIFile(int tuner_id);
+    explicit SPIFile(int tuner_id, const std::string &runtime_directory = "/tmp/dab-daemon");
 
     ~SPIFile();
 

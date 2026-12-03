@@ -6,6 +6,7 @@
 #include <cstring>
 #include <pthread.h>
 #include <format>
+#include <filesystem>
 #include <iterator>
 #include <optional>
 #include <ranges>
@@ -277,8 +278,9 @@ bool is_background_data_component(const FICDecoder::ServiceComponent &component,
 
 }
 
-TunerHandler::TunerHandler(const int id, libusb_device_handle *device_handle)
-    : ensemble_cache(id) {
+TunerHandler::TunerHandler(const int id, libusb_device_handle *device_handle, const RuntimeOptions &options)
+    : ensemble_cache(id, options.cache_directory)
+    , receiver_priority(options.receiver_priority < 0 ? DAB_RECEIVER_REALTIME_PRIORITY : options.receiver_priority) {
     logger.set_id(id);
     fic_logger.set_id(id);
     msc_logger.set_id(id);
@@ -324,16 +326,16 @@ TunerHandler::TunerHandler(const int id, libusb_device_handle *device_handle)
     this->mp2_decoder = new MP2Decoder(partial(&TunerHandler::mp2_frame_event, this), partial(&TunerHandler::pad_data_event, this));
 #endif
 #if DAB_ENABLE_AUDIO
-    this->audio_pipe = new AudioPipe(id);
+    this->audio_pipe = new AudioPipe(id, options.audio_buffer_bytes, options.runtime_directory);
 #endif
 #if DAB_ENABLE_SLIDESHOW
-    this->slideshow_file = new SlideShowFile(id);
+    this->slideshow_file = new SlideShowFile(id, options.runtime_directory);
 #endif
 #if DAB_ENABLE_SPI
-    this->spi_file = new SPIFile(id);
+    this->spi_file = new SPIFile(id, options.runtime_directory);
 #endif
 #if DAB_ENABLE_SPI && DAB_ENABLE_LOGO_CACHE
-    this->logo_cache = new LogoCache(id);
+    this->logo_cache = new LogoCache(id, options.cache_directory.empty() ? "" : (std::filesystem::path(options.cache_directory) / "logos").string());
 #endif
 #if DAB_ENABLE_BACKGROUND_DATA
     this->helper = new TunerHelper(id, device_handle, partial(&TunerHandler::fic_data_event, this), partial(&TunerHandler::msc_data_event, this), partial(&TunerHandler::background_data_event, this));
@@ -2633,15 +2635,15 @@ void TunerHandler::try_restore_scan_service() {
 #endif
 
 void TunerHandler::handle() {
-#if DAB_RECEIVER_REALTIME_PRIORITY > 0
-    const sched_param scheduling{.sched_priority = DAB_RECEIVER_REALTIME_PRIORITY};
-    const int scheduling_result = pthread_setschedparam(pthread_self(), SCHED_RR, &scheduling);
+    const int policy = receiver_priority > 0 ? SCHED_RR : SCHED_OTHER;
+    const sched_param scheduling{.sched_priority = receiver_priority};
+    const int scheduling_result = pthread_setschedparam(pthread_self(), policy, &scheduling);
+
     if (scheduling_result) {
         logger.warning(std::format("Could not set receiver scheduling: {}", std::strerror(scheduling_result)));
     } else {
-        logger.info(std::format("Receiver scheduling: SCHED_RR priority={}", DAB_RECEIVER_REALTIME_PRIORITY));
+        logger.info(std::format("Receiver scheduling: {} priority={}", receiver_priority > 0 ? "SCHED_RR" : "SCHED_OTHER", receiver_priority));
     }
-#endif
 
     auto next_signal_status = std::chrono::steady_clock::now();
 #if DAB_ENABLE_AUDIO

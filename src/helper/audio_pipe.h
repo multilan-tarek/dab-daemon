@@ -9,7 +9,7 @@
 
 class AudioPipe {
 public:
-    explicit AudioPipe(int tuner_id);
+    explicit AudioPipe(int tuner_id, int buffer_bytes = 0, const std::string &runtime_directory = "/tmp/dab-daemon");
 
     ~AudioPipe();
 
@@ -22,6 +22,7 @@ public:
     void close();
 
 private:
+    const int buffer_bytes;
     std::string path;
     int file_descriptor = -1;
     uint64_t dropped_frames = 0;

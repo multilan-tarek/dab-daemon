@@ -4,6 +4,7 @@
 #include <chrono>
 #include <mutex>
 #include <sdbus-c++/sdbus-c++.h>
+#include "../config/runtime_options.h"
 #include "dbus_handler.h"
 #include "tuner_handler.h"
 #include "usb_handler.h"
@@ -11,7 +12,7 @@
 
 class MainHandler {
 public:
-    MainHandler();
+    explicit MainHandler(const RuntimeOptions &options = {});
 
     ~MainHandler();
 
@@ -34,6 +35,7 @@ private:
         std::chrono::steady_clock::time_point next_attempt;
     };
 
+    const RuntimeOptions options;
     USBHandler *usb_handler = nullptr;
 
     std::unique_ptr<sdbus::IConnection> dbus_connection = nullptr;

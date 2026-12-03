@@ -3,9 +3,9 @@
 #include <format>
 #include <fstream>
 
-SlideShowFile::SlideShowFile(const int tuner_id) {
+SlideShowFile::SlideShowFile(const int tuner_id, const std::string &runtime_directory) {
     logger.set_id(tuner_id);
-    directory = std::format("/tmp/dab-daemon/tuner-{}/slideshow", tuner_id);
+    directory = (std::filesystem::path(runtime_directory) / std::format("tuner-{}/slideshow", tuner_id)).string();
     std::filesystem::create_directories(directory);
 }
 

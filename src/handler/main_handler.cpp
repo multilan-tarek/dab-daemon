@@ -5,7 +5,8 @@
 #include <vector>
 #include "../helper/partial.h"
 
-MainHandler::MainHandler() {
+MainHandler::MainHandler(const RuntimeOptions &options)
+    : options(options) {
     std::signal(SIGPIPE, SIG_IGN);
     dbus_connection = sdbus::createSessionBusConnection(
         sdbus::ServiceName("de.multilan.dabdaemon")
@@ -104,7 +105,7 @@ void MainHandler::device_connected_event(const USBHandler::Device usb_device) {
 
     device->usb_device = usb_device;
     device->dbus_id = generate_tuner_id();
-    device->tuner_handler = new TunerHandler(device->dbus_id, device_handle);
+    device->tuner_handler = new TunerHandler(device->dbus_id, device_handle, options);
 
     if (!device->tuner_handler->is_ready()) {
         logger.error(std::format("Tuner {} hardware initialization failed", device->dbus_id));
