@@ -316,7 +316,15 @@ public:
     };
 #endif
 
-    FICDecoder(const std::function<void(const Ensemble &)> &ensemble_callback, const std::function<void(const EnsembleStatus &)> &ensemble_status_callback, const std::function<void(const Service &)> &service_callback, const std::function<void(uint16_t)> &service_removed_callback, const std::function<void(const ServiceComponent &)> &service_component_callback, const std::function<void(uint64_t)> &service_component_removed_callback, const std::function<void(const DateTime &)> &date_time_callback);
+    FICDecoder(
+        const std::function<void(const Ensemble &)> &ensemble_callback,
+        const std::function<void(const EnsembleStatus &)> &ensemble_status_callback,
+        const std::function<void(const Service &)> &service_callback,
+        const std::function<void(uint16_t)> &service_removed_callback,
+        const std::function<void(const ServiceComponent &)> &service_component_callback,
+        const std::function<void(uint64_t)> &service_component_removed_callback,
+        const std::function<void(const DateTime &)> &date_time_callback
+    );
 
     void reset();
 
@@ -547,7 +555,6 @@ private:
 
     void process_fig0_14(const uint8_t *data, size_t length);
 
-
 #if DAB_ENABLE_EWS
     void process_fig0_15(const uint8_t *data, size_t length, bool other_ensemble, bool continuation);
 #endif
@@ -585,7 +592,6 @@ private:
     void process_fig2(const uint8_t *data, size_t length);
 
     void update_label(uint64_t label_key);
-
 
 #if DAB_ENABLE_FIDC
     void process_fig5(const uint8_t *data, size_t length);

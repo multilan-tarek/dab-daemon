@@ -21,6 +21,7 @@ public:
     ~DBusHandler();
 
     void emit_interfaces_added_signal();
+
     void emit_interfaces_removed_signal();
 
     void emit_pending_property_changes();
@@ -46,7 +47,7 @@ private:
 
     void property_change_event(const std::vector<std::string> &properties);
 
-    void queue_command(sdbus::Result<bool> result, const std::function<bool()> &action);
+    void queue_command(sdbus::Result<bool> result, const std::function<bool()> &action, bool resume_reception = true);
 
     void process_commands();
 };

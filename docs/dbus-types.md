@@ -28,8 +28,8 @@ Signature: `(qssyybqsssasass)`
 
 Scan results have an empty `logo_path`.
 
-`Tuner1.Service` describes active audio; `Tuner1.Services` and stored ensembles
-describe primary audio. `Tuner1.AudioComponent` reports the active SCIdS.
+See [Audio selection](dbus-api.md#audio-selection) for selected and primary
+audio semantics.
 
 ## EnsembleEntry
 
@@ -459,7 +459,7 @@ Signature: `(ty(yyy)ya(yqay)ay)`
 | 4 | `components` | `a(yqay)` | [TPEGComponent](#tpegcomponent) records |
 | 5 | `data` | `ay` | Raw frame bytes |
 
-Sequences restart when TPEG reception is reset. Clear the cursor on reset or tuner change.
+For sequence cursors and limits, see [TPEG history](dbus-api.md#tpeg-history).
 
 ## TPEGContentStatus
 
@@ -533,7 +533,6 @@ Signature: `((yyy)yquyuubytsa(sss)ay)`
 | 12 | `data` | `ay` | Individual application message bytes, including its component header |
 
 A message is active while it is not canceled and `expiry` is in the future.
-Sequences restart when TPEG reception is reset.
 
 ## EmergencyWarningLocation
 
@@ -739,7 +738,8 @@ Signature: `(isxttxttsb)`
 | 9 | `recovering` | `b` | Recovering |
 
 Timestamps are Unix milliseconds; zero means unavailable. Counters survive
-retuning and reset when the tuner is replaced.
+retuning and reset when the tuner is replaced. Explicit receiver resumes do not
+increment the recovery counters.
 
 ## FICStatistics
 

@@ -131,7 +131,6 @@ std::optional<LogoCache::Logo> LogoCache::store(const uint32_t service_id, const
     return Logo{service_id, ecc, ensemble_id, size, target.string(), extension == "png" ? "image/png" : "image/jpeg", modified.time_since_epoch().count()};
 }
 
-
 void LogoCache::prune() const {
     struct File {
         std::filesystem::path path;

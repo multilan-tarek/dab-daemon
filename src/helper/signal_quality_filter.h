@@ -29,7 +29,6 @@ private:
 
     static uint32_t smooth(uint32_t previous, uint32_t current);
 
-
     static uint8_t calculate_msc_quality(uint32_t msc_cer);
 };
 

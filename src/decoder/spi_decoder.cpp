@@ -126,7 +126,14 @@ void SPIDecoder::reset() {
     publish();
 }
 
-SPIDecoder::ProcessResult SPIDecoder::process(const uint16_t transport_id, const std::string &content_name, const uint16_t content_subtype, const std::vector<uint8_t> &data, const std::vector<uint8_t> &scope_id, const std::vector<uint8_t> &scope_end) {
+SPIDecoder::ProcessResult SPIDecoder::process(
+    const uint16_t transport_id,
+    const std::string &content_name,
+    const uint16_t content_subtype,
+    const std::vector<uint8_t> &data,
+    const std::vector<uint8_t> &scope_id,
+    const std::vector<uint8_t> &scope_end
+) {
     ProcessResult result;
     Node root;
     std::map<uint8_t, std::string> tokens;
@@ -669,7 +676,18 @@ std::string SPIDecoder::decode_time(const std::vector<uint8_t> &data) {
     const char sign = offset_minutes < 0 ? '-' : '+';
     const int absolute_offset = std::abs(offset_minutes);
 
-    return std::format("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{}{:02}:{:02}", static_cast<int>(date.year()), static_cast<unsigned>(date.month()), static_cast<unsigned>(date.day()), time.hours().count(), time.minutes().count(), time.seconds().count(), sign, absolute_offset / 60, absolute_offset % 60);
+    return std::format(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}{}{:02}:{:02}",
+        static_cast<int>(date.year()),
+        static_cast<unsigned>(date.month()),
+        static_cast<unsigned>(date.day()),
+        time.hours().count(),
+        time.minutes().count(),
+        time.seconds().count(),
+        sign,
+        absolute_offset / 60,
+        absolute_offset % 60
+    );
 }
 
 int64_t SPIDecoder::decode_time_timestamp(const std::vector<uint8_t> &data) {

@@ -6,7 +6,15 @@
 #include <ranges>
 #include <utility>
 
-FICDecoder::FICDecoder(const std::function<void(const Ensemble &)> &ensemble_callback, const std::function<void(const EnsembleStatus &)> &ensemble_status_callback, const std::function<void(const Service &)> &service_callback, const std::function<void(uint16_t)> &service_removed_callback, const std::function<void(const ServiceComponent &)> &service_component_callback, const std::function<void(uint64_t)> &service_component_removed_callback, const std::function<void(const DateTime &)> &date_time_callback) {
+FICDecoder::FICDecoder(
+    const std::function<void(const Ensemble &)> &ensemble_callback,
+    const std::function<void(const EnsembleStatus &)> &ensemble_status_callback,
+    const std::function<void(const Service &)> &service_callback,
+    const std::function<void(uint16_t)> &service_removed_callback,
+    const std::function<void(const ServiceComponent &)> &service_component_callback,
+    const std::function<void(uint64_t)> &service_component_removed_callback,
+    const std::function<void(const DateTime &)> &date_time_callback
+) {
     this->ensemble_callback = ensemble_callback;
     this->ensemble_status_callback = ensemble_status_callback;
     this->service_callback = service_callback;
@@ -161,13 +169,30 @@ void FICDecoder::inspect_error(const std::string &reason) {
 std::string FICDecoder::figure_name(const uint8_t type, const int16_t extension) {
     if (type == 0) {
         static const std::map<int16_t, std::string> NAMES{
-            {0, "Ensemble information"}, {1, "Subchannels"}, {2, "Services"}, {3, "Packet components"},
-            {4, "Conditional access"}, {5, "Component language"}, {6, "Service linking"}, {7, "Configuration"},
-            {8, "Component mapping"}, {9, "Country and time offset"}, {10, "Date and time"},
-            {13, "User applications"}, {14, "Packet FEC"}, {15, "Emergency warning"}, {17, "Programme type"},
-            {18, "Announcement support"}, {19, "Announcement switching"}, {20, "Component information"},
-            {21, "Frequency information"}, {24, "Other ensemble services"}, {25, "Other ensemble announcements"},
-            {26, "Other ensemble switching"}, {27, "FM announcement support"}, {28, "FM announcement switching"},
+            {0, "Ensemble information"},
+            {1, "Subchannels"},
+            {2, "Services"},
+            {3, "Packet components"},
+            {4, "Conditional access"},
+            {5, "Component language"},
+            {6, "Service linking"},
+            {7, "Configuration"},
+            {8, "Component mapping"},
+            {9, "Country and time offset"},
+            {10, "Date and time"},
+            {13, "User applications"},
+            {14, "Packet FEC"},
+            {15, "Emergency warning"},
+            {17, "Programme type"},
+            {18, "Announcement support"},
+            {19, "Announcement switching"},
+            {20, "Component information"},
+            {21, "Frequency information"},
+            {24, "Other ensemble services"},
+            {25, "Other ensemble announcements"},
+            {26, "Other ensemble switching"},
+            {27, "FM announcement support"},
+            {28, "FM announcement switching"},
         };
         const auto name = NAMES.find(extension);
         return name == NAMES.end() ? "Unknown extension" : name->second;
@@ -263,7 +288,6 @@ std::vector<FICDecoder::ServiceLink> FICDecoder::get_service_links() const {
 }
 #endif
 
-
 #if DAB_ENABLE_FREQUENCY_INFO
 std::vector<FICDecoder::FrequencyInformation> FICDecoder::get_frequency_information() const {
     std::vector<FrequencyInformation> result;
@@ -275,7 +299,6 @@ std::vector<FICDecoder::FrequencyInformation> FICDecoder::get_frequency_informat
     return result;
 }
 #endif
-
 
 #if DAB_ENABLE_SERVICE_LINKING
 std::vector<FICDecoder::OtherEnsembleService> FICDecoder::get_other_ensemble_services() const {
@@ -289,7 +312,6 @@ std::vector<FICDecoder::OtherEnsembleService> FICDecoder::get_other_ensemble_ser
 }
 #endif
 
-
 #if DAB_ENABLE_ANNOUNCEMENTS
 std::vector<FICDecoder::OEAnnouncementSupport> FICDecoder::get_oe_announcement_support() const {
     std::vector<OEAnnouncementSupport> result;
@@ -301,7 +323,6 @@ std::vector<FICDecoder::OEAnnouncementSupport> FICDecoder::get_oe_announcement_s
     return result;
 }
 #endif
-
 
 #if DAB_ENABLE_ANNOUNCEMENTS
 std::vector<FICDecoder::OEAnnouncementSwitch> FICDecoder::get_oe_announcement_switches() const {
@@ -315,7 +336,6 @@ std::vector<FICDecoder::OEAnnouncementSwitch> FICDecoder::get_oe_announcement_sw
 }
 #endif
 
-
 #if DAB_ENABLE_ANNOUNCEMENTS
 std::vector<FICDecoder::FMAnnouncementSupport> FICDecoder::get_fm_announcement_support() const {
     std::vector<FMAnnouncementSupport> result;
@@ -327,7 +347,6 @@ std::vector<FICDecoder::FMAnnouncementSupport> FICDecoder::get_fm_announcement_s
     return result;
 }
 #endif
-
 
 #if DAB_ENABLE_ANNOUNCEMENTS
 std::vector<FICDecoder::FMAnnouncementSwitch> FICDecoder::get_fm_announcement_switches() const {
@@ -341,7 +360,6 @@ std::vector<FICDecoder::FMAnnouncementSwitch> FICDecoder::get_fm_announcement_sw
 }
 #endif
 
-
 #if DAB_ENABLE_FIDC
 std::vector<FICDecoder::FIDCEntry> FICDecoder::get_fidc_entries() const {
     std::vector<FIDCEntry> result;
@@ -353,7 +371,6 @@ std::vector<FICDecoder::FIDCEntry> FICDecoder::get_fidc_entries() const {
     return result;
 }
 #endif
-
 
 #if DAB_ENABLE_EWS
 FICDecoder::EmergencyWarningStatus FICDecoder::get_emergency_warning_status() const {
@@ -368,13 +385,11 @@ FICDecoder::EmergencyWarningStatus FICDecoder::get_emergency_warning_status() co
 }
 #endif
 
-
 #if DAB_ENABLE_EWS
 uint64_t FICDecoder::get_emergency_warning_sequence() const {
     return emergency_warning_sequence;
 }
 #endif
-
 
 void FICDecoder::process_fib(const uint8_t *data) {
     statistics.fibs_received++;
@@ -532,9 +547,7 @@ void FICDecoder::process_fig0(const uint8_t *data, const size_t length, const bo
 
     if (extension == 15) {
 #if DAB_ENABLE_EWS
-        if (!pd) {
-            process_fig0_15(data + 1, length - 1, oe, cn);
-        }
+        process_fig0_15(data + 1, length - 1, oe, cn);
 #endif
         return;
     }
@@ -1060,7 +1073,6 @@ void FICDecoder::process_fig0_6(const uint8_t *data, const size_t length, const 
         inspect_field(prefix + "Identifier list", std::to_string(identifier_list));
 #endif
 
-
         if (!identifier_list) {
             if (!continuation) {
                 change_events.insert(database_key);
@@ -1080,8 +1092,10 @@ void FICDecoder::process_fig0_6(const uint8_t *data, const size_t length, const 
         const uint8_t list_header = data[offset++];
         const uint8_t identifier_list_qualifier = list_header >> 5 & 0x03;
         const size_t identifier_count = list_header & 0x0F;
-        const size_t identifier_length = pd ? 4 : international ? 3 : 2;
-        const size_t maximum_identifiers = pd ? 6 : international ? 8 : 12;
+        const size_t identifier_length = pd ? 4 : international ? 3
+                                                                : 2;
+        const size_t maximum_identifiers = pd ? 6 : international ? 8
+                                                                  : 12;
 
         if (identifier_count > maximum_identifiers || offset + identifier_count * identifier_length > length) {
 #if DAB_ENABLE_DIAGNOSTICS
@@ -1105,7 +1119,9 @@ void FICDecoder::process_fig0_6(const uint8_t *data, const size_t length, const 
             link.active = active;
             link.hard = hard;
             link.international = international;
-            link.type = key_service || identifier_list_qualifier == 0 ? "DAB" : identifier_list_qualifier == 1 ? "FM-RDS" : pd ? "DRM" : "DRM/AMSS";
+            link.type = key_service || identifier_list_qualifier == 0 ? "DAB" : identifier_list_qualifier == 1 ? "FM-RDS"
+                : pd                                                                                           ? "DRM"
+                                                                                                               : "DRM/AMSS";
 
             if (international && !pd) {
                 link.ecc = data[offset++];
@@ -1179,7 +1195,6 @@ void FICDecoder::process_fig0_6(const uint8_t *data, const size_t length, const 
     }
 }
 #endif
-
 
 void FICDecoder::process_fig0_7(const uint8_t *data, const size_t length) {
     if (length < 2) {
@@ -1658,7 +1673,6 @@ void FICDecoder::process_fig0_15(const uint8_t *data, const size_t length, const
 }
 #endif
 
-
 void FICDecoder::process_fig0_17(const uint8_t *data, const size_t length) {
     size_t offset = 0;
 
@@ -1773,7 +1787,6 @@ void FICDecoder::process_fig0_18(const uint8_t *data, const size_t length) {
 }
 #endif
 
-
 #if DAB_ENABLE_ANNOUNCEMENTS
 void FICDecoder::process_fig0_19(const uint8_t *data, const size_t length) {
     size_t offset = 0;
@@ -1825,7 +1838,6 @@ void FICDecoder::process_fig0_19(const uint8_t *data, const size_t length) {
     }
 }
 #endif
-
 
 void FICDecoder::process_fig0_20(const uint8_t *data, const size_t length, const bool pd) {
     size_t offset = 0;
@@ -2094,7 +2106,6 @@ void FICDecoder::process_fig0_21(const uint8_t *data, const size_t length, const
 }
 #endif
 
-
 #if DAB_ENABLE_SERVICE_LINKING
 void FICDecoder::process_fig0_24(const uint8_t *data, const size_t length, const bool pd, const bool other_ensemble, const bool continuation) {
     size_t offset = 0;
@@ -2191,7 +2202,6 @@ void FICDecoder::process_fig0_24(const uint8_t *data, const size_t length, const
 }
 #endif
 
-
 #if DAB_ENABLE_ANNOUNCEMENTS
 void FICDecoder::process_fig0_25(const uint8_t *data, const size_t length) {
     size_t offset = 0;
@@ -2235,7 +2245,6 @@ void FICDecoder::process_fig0_25(const uint8_t *data, const size_t length) {
 }
 #endif
 
-
 #if DAB_ENABLE_ANNOUNCEMENTS
 void FICDecoder::process_fig0_26(const uint8_t *data, const size_t length) {
     size_t offset = 0;
@@ -2257,7 +2266,6 @@ void FICDecoder::process_fig0_26(const uint8_t *data, const size_t length) {
         inspect_field(prefix + "Service ID", std::format("0x{:04X}", announcement.service_id));
 #endif
 
-
         if (flags == 0) {
             oe_announcement_switches.erase(announcement.cluster_id);
         } else {
@@ -2271,7 +2279,6 @@ void FICDecoder::process_fig0_26(const uint8_t *data, const size_t length) {
 #endif
 }
 #endif
-
 
 #if DAB_ENABLE_ANNOUNCEMENTS
 void FICDecoder::process_fig0_27(const uint8_t *data, const size_t length) {
@@ -2315,7 +2322,6 @@ void FICDecoder::process_fig0_27(const uint8_t *data, const size_t length) {
 }
 #endif
 
-
 #if DAB_ENABLE_ANNOUNCEMENTS
 void FICDecoder::process_fig0_28(const uint8_t *data, const size_t length) {
     size_t offset = 0;
@@ -2343,7 +2349,6 @@ void FICDecoder::process_fig0_28(const uint8_t *data, const size_t length) {
 #endif
 }
 #endif
-
 
 void FICDecoder::process_fig1(const uint8_t *data, const size_t length) {
     if (length < 1) {
@@ -2472,7 +2477,6 @@ void FICDecoder::process_fig5(const uint8_t *data, const size_t length) {
 }
 #endif
 
-
 #if DAB_ENABLE_EWS
 bool FICDecoder::decode_emergency_warning_locations(const uint8_t *data, const size_t length, std::vector<EmergencyWarningLocation> &locations) {
     size_t offset = 0;
@@ -2525,20 +2529,17 @@ bool FICDecoder::decode_emergency_warning_locations(const uint8_t *data, const s
 }
 #endif
 
-
 #if DAB_ENABLE_EWS
 std::string FICDecoder::decode_emergency_warning_phase(const uint8_t phase) {
     static const std::array<std::string, 4> PHASES{
         "Pre-trigger",
         "Trigger",
         "Sustain",
-        "End"
-    };
+        "End"};
 
     return phase < PHASES.size() ? PHASES[phase] : "Unknown";
 }
 #endif
-
 
 #if DAB_ENABLE_EWS
 std::string FICDecoder::decode_emergency_warning_stage(const uint8_t stage) {
@@ -2550,13 +2551,11 @@ std::string FICDecoder::decode_emergency_warning_stage(const uint8_t stage) {
         "Level 2 Start",
         "Level 2 Update",
         "Level 2 Repeat",
-        "Test"
-    };
+        "Test"};
 
     return stage < STAGES.size() ? STAGES[stage] : "Unknown";
 }
 #endif
-
 
 #if DAB_ENABLE_FIDC
 std::string FICDecoder::decode_fidc_type(const uint8_t extension) {
@@ -2568,13 +2567,11 @@ std::string FICDecoder::decode_fidc_type(const uint8_t extension) {
         "Reserved",
         "Reserved",
         "Reserved",
-        "Reserved"
-    };
+        "Reserved"};
 
     return extension < TYPES.size() ? TYPES[extension] : "Reserved";
 }
 #endif
-
 
 void FICDecoder::process_fig2(const uint8_t *data, const size_t length) {
     if (length < 1) {
@@ -2774,7 +2771,8 @@ void FICDecoder::update_label(const uint64_t label_key) {
 
     const Label &value = extended != completed_extended_labels.end() ? extended->second : basic->second;
     const std::string &label = value.label;
-    const std::string short_label = value.short_label_present ? value.short_label : basic != basic_labels.end() ? basic->second.short_label : "";
+    const std::string short_label = value.short_label_present ? value.short_label : basic != basic_labels.end() ? basic->second.short_label
+                                                                                                                : "";
     const uint8_t extension = label_key >> 60;
     const uint64_t identifier = label_key & 0x0FFFFFFFFFFFFFFF;
     const uint64_t component_key = extension == 6 ? identifier >> 8 : identifier;
@@ -3247,16 +3245,14 @@ std::string FICDecoder::decode_extended_short_label(const std::vector<uint8_t> &
 std::string FICDecoder::decode_ebu_latin(const uint8_t *data, const size_t length) {
     static constexpr const char *VALUES_00_1F[] = {
         "", "Ę", "Į", "Ų", "Ă", "Ė", "Ď", "Ș", "Ț", "Ċ", "", "", "Ġ", "Ĺ", "Ż", "Ń",
-        "ą", "ę", "į", "ų", "ă", "ė", "ď", "ș", "ț", "ċ", "Ň", "Ě", "ġ", "ĺ", "ż", ""
-    };
+        "ą", "ę", "į", "ų", "ă", "ė", "ď", "ș", "ț", "ċ", "Ň", "Ě", "ġ", "ĺ", "ż", ""};
 
     static constexpr const char *VALUES_7B_FF[] = {
         "«", "ů", "»", "Ľ", "Ħ", "á", "à", "é", "è", "í", "ì", "ó", "ò", "ú", "ù", "Ñ", "Ç", "Ş", "ß", "¡", "Ÿ",
         "â", "ä", "ê", "ë", "î", "ï", "ô", "ö", "û", "ü", "ñ", "ç", "ş", "ğ", "ı", "ÿ", "Ķ", "Ņ", "©", "Ģ", "Ğ", "ě", "ň", "ő", "Ő", "€", "£", "$", "Ā", "Ē", "Ī", "Ū",
         "ķ", "ņ", "Ļ", "ģ", "ļ", "İ", "ń", "ű", "Ű", "¿", "ľ", "°", "ā", "ē", "ī", "ū", "Á", "À", "É", "È", "Í", "Ì", "Ó", "Ò", "Ú", "Ù", "Ř", "Č", "Š", "Ž", "Ð", "Ŀ",
         "Â", "Ä", "Ê", "Ë", "Î", "Ï", "Ô", "Ö", "Û", "Ü", "ř", "č", "š", "ž", "đ", "ŀ", "Ã", "Å", "Æ", "Œ", "ŷ", "Ý", "Õ", "Ø", "Þ", "Ŋ", "Ŕ", "Ć", "Ś", "Ź", "Ť", "ð",
-        "ã", "å", "æ", "œ", "ŵ", "ý", "õ", "ø", "þ", "ŋ", "ŕ", "ć", "ś", "ź", "ť", "ħ"
-    };
+        "ã", "å", "æ", "œ", "ŵ", "ý", "õ", "ø", "þ", "ŋ", "ŕ", "ć", "ś", "ź", "ť", "ħ"};
 
     std::string result;
 
@@ -3292,7 +3288,10 @@ std::string FICDecoder::decode_utf8(const uint8_t *data, const size_t length) {
 
     for (size_t offset = 0; offset < end;) {
         const uint8_t first = data[offset];
-        const size_t character_length = first < 0x80 ? 1 : first >= 0xC2 && first <= 0xDF ? 2 : first >= 0xE0 && first <= 0xEF ? 3 : first >= 0xF0 && first <= 0xF4 ? 4 : 0;
+        const size_t character_length = first < 0x80 ? 1 : first >= 0xC2 && first <= 0xDF ? 2
+            : first >= 0xE0 && first <= 0xEF                                              ? 3
+            : first >= 0xF0 && first <= 0xF4                                              ? 4
+                                                                                          : 0;
 
         if (character_length == 0 || offset + character_length > end || first < 0x20 || first == 0x7F) {
             return {};
@@ -3382,7 +3381,6 @@ std::vector<std::string> FICDecoder::decode_announcement_flags(const uint16_t fl
 }
 #endif
 
-
 std::string FICDecoder::decode_user_application(const uint16_t application) {
     if (application == 0x002) {
         return "SlideShow";
@@ -3436,22 +3434,19 @@ const uint16_t FICDecoder::UEP_SIZES[64] = {
     16, 21, 24, 29, 35, 24, 29, 35, 42, 52, 29, 35, 42, 52, 32, 42,
     48, 58, 70, 40, 52, 58, 70, 84, 48, 58, 70, 84, 104, 58, 70, 84,
     104, 64, 84, 96, 116, 140, 80, 104, 116, 140, 168, 96, 116, 140, 168, 208,
-    116, 140, 168, 208, 232, 128, 168, 192, 232, 280, 160, 208, 280, 192, 280, 416
-};
+    116, 140, 168, 208, 232, 128, 168, 192, 232, 280, 160, 208, 280, 192, 280, 416};
 
 const uint8_t FICDecoder::UEP_PROTECTION_LEVELS[64] = {
     5, 4, 3, 2, 1, 5, 4, 3, 2, 1, 5, 4, 3, 2, 5, 4,
     3, 2, 1, 5, 4, 3, 2, 1, 5, 4, 3, 2, 1, 5, 4, 3,
     2, 5, 4, 3, 2, 1, 5, 4, 3, 2, 1, 5, 4, 3, 2, 1,
-    5, 4, 3, 2, 1, 5, 4, 3, 2, 1, 5, 4, 2, 5, 3, 1
-};
+    5, 4, 3, 2, 1, 5, 4, 3, 2, 1, 5, 4, 2, 5, 3, 1};
 
 const uint16_t FICDecoder::UEP_BITRATES[64] = {
     32, 32, 32, 32, 32, 48, 48, 48, 48, 48, 56, 56, 56, 56, 64, 64,
     64, 64, 64, 80, 80, 80, 80, 80, 96, 96, 96, 96, 96, 112, 112, 112,
     112, 128, 128, 128, 128, 128, 160, 160, 160, 160, 160, 192, 192, 192, 192, 192,
-    224, 224, 224, 224, 224, 256, 256, 256, 256, 256, 320, 320, 320, 384, 384, 384
-};
+    224, 224, 224, 224, 224, 256, 256, 256, 256, 256, 320, 320, 320, 384, 384, 384};
 
 const uint8_t FICDecoder::EEP_A_SIZE_FACTORS[4] = {12, 8, 6, 4};
 const uint8_t FICDecoder::EEP_B_SIZE_FACTORS[4] = {27, 21, 18, 15};
@@ -3462,8 +3457,7 @@ const char *FICDecoder::LANGUAGES_00_2B[44] = {
     "Frisian", "Irish", "Gaelic", "Galician", "Icelandic", "Italian", "Sami", "Latin",
     "Latvian", "Luxembourgian", "Lithuanian", "Hungarian", "Maltese", "Dutch", "Norwegian", "Occitan",
     "Polish", "Portuguese", "Romanian", "Romansh", "Serbian", "Slovak", "Slovene", "Finnish",
-    "Swedish", "Turkish", "Flemish", "Walloon"
-};
+    "Swedish", "Turkish", "Flemish", "Walloon"};
 
 const char *FICDecoder::LANGUAGES_7F_45[59] = {
     "Amharic", "Arabic", "Armenian", "Assamese", "Azerbaijani", "Bambora", "Belorussian", "Bengali",
@@ -3473,25 +3467,21 @@ const char *FICDecoder::LANGUAGES_7F_45[59] = {
     "Marathi", "Ndebele", "Nepali", "Oriya", "Papiamento", "Persian", "Punjabi", "Pushtu",
     "Quechua", "Russian", "Rusyn", "Serbo-Croat", "Shona", "Sinhalese", "Somali", "Sranan Tongo",
     "Swahili", "Tadzhik", "Tamil", "Tatar", "Telugu", "Thai", "Ukranian", "Urdu",
-    "Uzbek", "Vietnamese", "Zulu"
-};
+    "Uzbek", "Vietnamese", "Zulu"};
 
 const char *FICDecoder::PTY_RDS[30] = {
     "No programme type", "News", "Current Affairs", "Information", "Sport", "Education", "Drama", "Culture",
     "Science", "Varied", "Pop Music", "Rock Music", "Easy Listening Music", "Light Classical", "Serious Classical", "Other Music",
     "Weather / meteorology", "Finance / Business", "Children's programmes", "Social Affairs", "Religion", "Phone In", "Travel", "Leisure",
-    "Jazz Music", "Country Music", "National Music", "Oldies Music", "Folk Music", "Documentary"
-};
+    "Jazz Music", "Country Music", "National Music", "Oldies Music", "Folk Music", "Documentary"};
 
 const char *FICDecoder::PTY_RBDS[30] = {
     "No program type", "News", "Information", "Sports", "Talk", "Rock", "Classic Rock", "Adult Hits",
     "Soft Rock", "Top 40", "Country", "Oldies", "Soft", "Nostalgia", "Jazz", "Classical",
     "Rhythm and Blues", "Soft Rhythm and Blues", "Foreign Language", "Religious Music", "Religious Talk", "Personality", "Public", "College",
-    "Reserved", "Reserved", "Reserved", "Reserved", "Reserved", "Weather"
-};
+    "Reserved", "Reserved", "Reserved", "Reserved", "Reserved", "Weather"};
 
 #if DAB_ENABLE_ANNOUNCEMENTS
 const char *FICDecoder::ANNOUNCEMENT_TYPES[11] = {
-    "Alarm", "Traffic", "Transport", "Warning", "News", "Weather", "Event", "SpecialEvent", "ProgrammeInformation", "Sport", "Financial"
-};
+    "Alarm", "Traffic", "Transport", "Warning", "News", "Weather", "Event", "SpecialEvent", "ProgrammeInformation", "Sport", "Financial"};
 #endif

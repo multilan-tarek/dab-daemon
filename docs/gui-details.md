@@ -28,8 +28,8 @@ Group results include subgroups; the EPG station/date filters do not apply.
 
 TPEG offers decoded traffic messages, service information and raw frames.
 TMC locations appear as IDs; road names require a separate location table.
-Packet TPEG pauses SPI reception; stopping TPEG releases the data channel.
-Packet Journaline replaces radio playback.
+See [Data reception](dbus-api.md#data-reception) for how packet TPEG and
+Journaline affect radio playback and SPI reception.
 
 ![Programme guide](images/spi-epg.png)
 

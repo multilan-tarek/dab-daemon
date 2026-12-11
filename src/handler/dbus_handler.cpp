@@ -67,7 +67,6 @@ using DBusTPEGField = sdbus::Struct<std::string, std::string, std::string>;
 using DBusTPEGMessage = sdbus::Struct<DBusTPEGServiceIdentifier, uint8_t, uint16_t, uint32_t, uint8_t, uint32_t, uint32_t, bool, uint8_t, uint64_t, std::string, std::vector<DBusTPEGField>, std::vector<uint8_t>>;
 #endif
 
-
 template<typename... ValueTypes>
 sdbus::Struct<std::decay_t<ValueTypes>...> make_dbus_struct(ValueTypes &&...values) {
     using ValueTuple = std::tuple<std::decay_t<ValueTypes>...>;
@@ -75,7 +74,21 @@ sdbus::Struct<std::decay_t<ValueTypes>...> make_dbus_struct(ValueTypes &&...valu
 }
 
 DBusService make_dbus_service(const FICDecoder::Service &service, const std::string &logo_path = "") {
-    return make_dbus_struct(service.id, service.label, service.short_label, service.ecc, service.subchannel.id, service.dab_plus, service.subchannel.bitrate, service.subchannel.protection, service.language, service.pty, service.announcement_support, service.announcements, logo_path);
+    return make_dbus_struct(
+        service.id,
+        service.label,
+        service.short_label,
+        service.ecc,
+        service.subchannel.id,
+        service.dab_plus,
+        service.subchannel.bitrate,
+        service.subchannel.protection,
+        service.language,
+        service.pty,
+        service.announcement_support,
+        service.announcements,
+        logo_path
+    );
 }
 
 DBusServiceComponent make_dbus_service_component(const FICDecoder::ServiceComponent &service_component) {
@@ -85,7 +98,35 @@ DBusServiceComponent make_dbus_service_component(const FICDecoder::ServiceCompon
         user_applications.emplace_back(make_dbus_struct(application.type, application.name, application.data, application.xpad, application.xpad_type, application.conditional_access, application.conditional_access_organization_present, application.conditional_access_organization, application.data_groups, application.data_type, application.parameters));
     }
 
-    return make_dbus_struct(service_component.service_id, service_component.data_service, service_component.id, service_component.label, service_component.short_label, service_component.subchannel, service_component.component_id, service_component.data, service_component.type, service_component.conditional_access, service_component.conditional_access_organization, service_component.fec_scheme, service_component.language, service_component.part_time, service_component.change_flags, service_component.change_day, service_component.change_hour, service_component.change_minute, service_component.change_second, service_component.transfer_service_id, service_component.transfer_ensemble_id, service_component.applications, service_component.application_labels, service_component.packet_address, service_component.data_groups, service_component.conditional_access_organization_present, user_applications);
+    return make_dbus_struct(
+        service_component.service_id,
+        service_component.data_service,
+        service_component.id,
+        service_component.label,
+        service_component.short_label,
+        service_component.subchannel,
+        service_component.component_id,
+        service_component.data,
+        service_component.type,
+        service_component.conditional_access,
+        service_component.conditional_access_organization,
+        service_component.fec_scheme,
+        service_component.language,
+        service_component.part_time,
+        service_component.change_flags,
+        service_component.change_day,
+        service_component.change_hour,
+        service_component.change_minute,
+        service_component.change_second,
+        service_component.transfer_service_id,
+        service_component.transfer_ensemble_id,
+        service_component.applications,
+        service_component.application_labels,
+        service_component.packet_address,
+        service_component.data_groups,
+        service_component.conditional_access_organization_present,
+        user_applications
+    );
 }
 
 #if DAB_ENABLE_SPI
@@ -101,11 +142,43 @@ std::vector<DBusSPIMultimedia> make_dbus_spi_multimedia(const std::vector<SPIDec
 }
 
 DBusSPIServiceInformation make_dbus_spi_service_information(const SPIDecoder::ServiceInformation &service) {
-    return make_dbus_struct(service.service_id, service.data_service, service.component_id, service.ecc, service.ensemble_id, service.short_name, service.medium_name, service.long_name, service.short_description, service.long_description, service.language, service.genres, make_dbus_spi_multimedia(service.multimedia));
+    return make_dbus_struct(
+        service.service_id,
+        service.data_service,
+        service.component_id,
+        service.ecc,
+        service.ensemble_id,
+        service.short_name,
+        service.medium_name,
+        service.long_name,
+        service.short_description,
+        service.long_description,
+        service.language,
+        service.genres,
+        make_dbus_spi_multimedia(service.multimedia)
+    );
 }
 
 DBusSPIProgramme make_dbus_spi_programme(const SPIDecoder::Programme &programme) {
-    return make_dbus_struct(programme.service_id, programme.data_service, programme.component_id, programme.id, programme.short_id, programme.short_name, programme.medium_name, programme.long_name, programme.short_description, programme.long_description, programme.language, programme.start_time, programme.duration, programme.actual_time, programme.actual_duration, programme.genres, make_dbus_spi_multimedia(programme.multimedia));
+    return make_dbus_struct(
+        programme.service_id,
+        programme.data_service,
+        programme.component_id,
+        programme.id,
+        programme.short_id,
+        programme.short_name,
+        programme.medium_name,
+        programme.long_name,
+        programme.short_description,
+        programme.long_description,
+        programme.language,
+        programme.start_time,
+        programme.duration,
+        programme.actual_time,
+        programme.actual_duration,
+        programme.genres,
+        make_dbus_spi_multimedia(programme.multimedia)
+    );
 }
 
 DBusSPIProgrammeGroup make_dbus_spi_programme_group(const SPIDecoder::ProgrammeGroup &group) {
@@ -187,7 +260,7 @@ constexpr std::string_view DIAGNOSTICS_INTERFACE = "de.multilan.dabdaemon.Diagno
 #endif
 
 std::string_view interface_for_property(const std::string_view property) {
-    if (property == "State" || property == "Frequency" || property == "BandIIIChannels" || property == "Ensemble" || property == "Ensembles" || property == "ServicesReady" || property == "EnsembleStatus" || property == "Services" || property == "ServiceComponents" || property == "Service" || property == "AudioComponent") {
+    if (property == "State" || property == "ReceptionEnabled" || property == "Frequency" || property == "BandIIIChannels" || property == "Ensemble" || property == "Ensembles" || property == "ServicesReady" || property == "EnsembleStatus" || property == "Services" || property == "ServiceComponents" || property == "Service" || property == "AudioComponent") {
         return TUNER_INTERFACE;
     }
 
@@ -386,9 +459,18 @@ DBusHandler::DBusHandler(const int id, const std::unique_ptr<sdbus::IConnection>
         sdbus::ObjectPath{std::format("/de/multilan/dabdaemon/tuner{}", id)}
     );
 
+    // clang-format off: preserve the D-Bus vtable layout.
     object->addVTable(
         sdbus::registerProperty("State").withGetter([this]() {
             return this->tuner_handler->get_state();
+        }),
+        sdbus::registerProperty("ReceptionEnabled").withGetter([this]() {
+            return this->tuner_handler->get_reception_enabled();
+        }),
+        sdbus::registerMethod("SetReceptionEnabled").withInputParamNames("enabled").withOutputParamNames("success").implementedAs([this](sdbus::Result<bool> result, const bool enabled) {
+            queue_command(std::move(result), [this, enabled]() {
+                return this->tuner_handler->set_reception_enabled(enabled);
+            }, false);
         }),
         sdbus::registerProperty("Frequency").withGetter([this]() {
             return this->tuner_handler->get_frequency();
@@ -407,13 +489,17 @@ DBusHandler::DBusHandler(const int id, const std::unique_ptr<sdbus::IConnection>
         }),
         sdbus::registerProperty("Ensembles").withGetter([this]() {
             std::vector<DBusEnsemble> result;
+
             for (const auto &ensemble: this->tuner_handler->get_ensembles()) {
                 std::vector<DBusService> services;
+
                 for (const auto &service: ensemble.services) {
                     services.emplace_back(make_dbus_service(service));
                 }
+
                 result.emplace_back(make_dbus_struct(ensemble.channel, ensemble.frequency, ensemble.ensemble_id, ensemble.ecc, ensemble.label, ensemble.short_label, services));
             }
+
             return result;
         }),
         sdbus::registerProperty("ServicesReady").withGetter([this]() {
@@ -500,14 +586,18 @@ DBusHandler::DBusHandler(const int id, const std::unique_ptr<sdbus::IConnection>
             });
         })
     ).forInterface(std::string(TUNER_INTERFACE));
+    // clang-format on
 
+    // clang-format off: preserve the D-Bus vtable layout.
     object->addVTable(
         sdbus::registerProperty("SignalStatus").withGetter([this]() {
             const auto status = this->tuner_handler->get_signal_status();
             return make_dbus_struct(status.ofdm_lock, status.fec_lock, status.fec_sync, status.signal_quality_valid, status.signal_quality, status.antenna_level, status.msc_cer_valid, status.msc_cer, status.fic_crc_error_rate_valid, status.fic_crc_error_rate);
         })
     ).forInterface(std::string(SIGNAL_INTERFACE));
+    // clang-format on
 
+    // clang-format off: preserve the D-Bus vtable layout.
     object->addVTable(
         sdbus::registerProperty("DateTime").withGetter([this]() {
             const auto date_time = this->tuner_handler->get_date_time();
@@ -521,8 +611,10 @@ DBusHandler::DBusHandler(const int id, const std::unique_ptr<sdbus::IConnection>
             return make_dbus_struct(dlp.title, dlp.artist, dlp.album, dlp.item_running);
         })
     ).forInterface(std::string(METADATA_INTERFACE));
+    // clang-format on
 
 #if DAB_ENABLE_AUDIO
+    // clang-format off: preserve the D-Bus vtable layout.
     object->addVTable(
         sdbus::registerProperty("AudioPipe").withGetter([this]() {
             return this->tuner_handler->get_audio_pipe();
@@ -540,10 +632,11 @@ DBusHandler::DBusHandler(const int id, const std::unique_ptr<sdbus::IConnection>
         })
 #endif
     ).forInterface(std::string(AUDIO_INTERFACE));
+    // clang-format on
 #endif
 
-
 #if DAB_ENABLE_SLIDESHOW
+    // clang-format off: preserve the D-Bus vtable layout.
     object->addVTable(
         sdbus::registerProperty("SlideShow").withGetter([this]() {
             return this->tuner_handler->get_slideshow();
@@ -558,10 +651,11 @@ DBusHandler::DBusHandler(const int id, const std::unique_ptr<sdbus::IConnection>
             return result;
         })
     ).forInterface(std::string(SLIDESHOW_INTERFACE));
+    // clang-format on
 #endif
 
-
 #if DAB_ENABLE_SPI
+    // clang-format off: preserve the D-Bus vtable layout.
     object->addVTable(
         sdbus::registerProperty("SPIRevision").withGetter([this]() {
             return this->tuner_handler->get_spi_revision();
@@ -639,10 +733,11 @@ DBusHandler::DBusHandler(const int id, const std::unique_ptr<sdbus::IConnection>
             return result;
         })
     ).forInterface(std::string(SPI_INTERFACE));
+    // clang-format on
 #endif
 
-
 #if DAB_ENABLE_JOURNALINE
+    // clang-format off: preserve the D-Bus vtable layout.
     object->addVTable(
         sdbus::registerProperty("JournalineRevision").withGetter([this]() {
             return this->tuner_handler->get_journaline_revision();
@@ -670,10 +765,11 @@ DBusHandler::DBusHandler(const int id, const std::unique_ptr<sdbus::IConnection>
             return result;
         })
     ).forInterface(std::string(JOURNALINE_INTERFACE));
+    // clang-format on
 #endif
 
-
 #if DAB_ENABLE_TPEG
+    // clang-format off: preserve the D-Bus vtable layout.
     object->addVTable(
         sdbus::registerProperty("TPEGReceiving").withGetter([this]() {
             return this->tuner_handler->get_tpeg_receiving();
@@ -743,10 +839,11 @@ DBusHandler::DBusHandler(const int id, const std::unique_ptr<sdbus::IConnection>
             return result;
         })
     ).forInterface(std::string(TPEG_INTERFACE));
+    // clang-format on
 #endif
 
-
 #if DAB_ENABLE_EWS
+    // clang-format off: preserve the D-Bus vtable layout.
     object->addVTable(
         sdbus::registerProperty("EmergencyWarning").withGetter([this]() {
             const auto status = this->tuner_handler->get_emergency_warning_status();
@@ -765,10 +862,11 @@ DBusHandler::DBusHandler(const int id, const std::unique_ptr<sdbus::IConnection>
             return make_dbus_struct(status.supported, alerts);
         })
     ).forInterface(std::string(EWS_INTERFACE));
+    // clang-format on
 #endif
 
-
 #if DAB_ENABLE_FIDC
+    // clang-format off: preserve the D-Bus vtable layout.
     object->addVTable(
         sdbus::registerProperty("FIDC").withGetter([this]() {
             std::vector<DBusFIDCEntry> result;
@@ -780,10 +878,11 @@ DBusHandler::DBusHandler(const int id, const std::unique_ptr<sdbus::IConnection>
             return result;
         })
     ).forInterface(std::string(FIDC_INTERFACE));
+    // clang-format on
 #endif
 
-
 #if DAB_ENABLE_ANNOUNCEMENTS
+    // clang-format off: preserve the D-Bus vtable layout.
     object->addVTable(
         sdbus::registerProperty("OEAnnouncementSupport").withGetter([this]() {
             std::vector<sdbus::Struct<uint16_t, std::vector<std::string>, uint8_t, uint16_t>> result;
@@ -822,10 +921,11 @@ DBusHandler::DBusHandler(const int id, const std::unique_ptr<sdbus::IConnection>
             return result;
         })
     ).forInterface(std::string(ANNOUNCEMENTS_INTERFACE));
+    // clang-format on
 #endif
 
-
 #if DAB_ENABLE_SERVICE_LINKING
+    // clang-format off: preserve the D-Bus vtable layout.
     object->addVTable(
         sdbus::registerProperty("ServiceLinks").withGetter([this]() {
             std::vector<sdbus::Struct<uint16_t, bool, bool, bool, bool, std::string, uint32_t, uint8_t>> result;
@@ -846,10 +946,11 @@ DBusHandler::DBusHandler(const int id, const std::unique_ptr<sdbus::IConnection>
             return result;
         })
     ).forInterface(std::string(SERVICE_LINKING_INTERFACE));
+    // clang-format on
 #endif
 
-
 #if DAB_ENABLE_FREQUENCY_INFO
+    // clang-format off: preserve the D-Bus vtable layout.
     object->addVTable(
         sdbus::registerProperty("FrequencyInformation").withGetter([this]() {
             std::vector<sdbus::Struct<bool, uint16_t, std::string, bool, uint32_t, uint8_t>> result;
@@ -861,10 +962,11 @@ DBusHandler::DBusHandler(const int id, const std::unique_ptr<sdbus::IConnection>
             return result;
         })
     ).forInterface(std::string(FREQUENCY_INFO_INTERFACE));
+    // clang-format on
 #endif
 
-
 #if DAB_ENABLE_SCAN
+    // clang-format off: preserve the D-Bus vtable layout.
     object->addVTable(
         sdbus::registerProperty("ScanState").withGetter([this]() {
             return this->tuner_handler->get_scan_state();
@@ -928,10 +1030,11 @@ DBusHandler::DBusHandler(const int id, const std::unique_ptr<sdbus::IConnection>
             });
         })
     ).forInterface(std::string(SCAN_INTERFACE));
+    // clang-format on
 #endif
 
-
 #if DAB_ENABLE_DIAGNOSTICS
+    // clang-format off: preserve the D-Bus vtable layout.
     object->addVTable(
         sdbus::registerProperty("FICRevision").withGetter([this]() {
             return this->tuner_handler->get_fic_revision();
@@ -978,8 +1081,8 @@ DBusHandler::DBusHandler(const int id, const std::unique_ptr<sdbus::IConnection>
         })
 #endif
     ).forInterface(std::string(DIAGNOSTICS_INTERFACE));
+    // clang-format on
 #endif
-
 
     tuner_handler->set_property_change_callback(partial(&DBusHandler::property_change_event, this));
     command_thread = std::thread(&DBusHandler::process_commands, this);
@@ -1023,12 +1126,15 @@ DBusHandler::~DBusHandler() {
     logger.debug("Object removed");
 }
 
-void DBusHandler::queue_command(sdbus::Result<bool> result, const std::function<bool()> &action) {
+void DBusHandler::queue_command(sdbus::Result<bool> result, const std::function<bool()> &action, const bool resume_reception) {
     {
         const std::lock_guard lock(command_mutex);
 
         if (commands_running && commands.size() < 16) {
-            commands.push_back({std::move(result), action, std::chrono::steady_clock::now() + std::chrono::seconds(5)});
+            commands.push_back({std::move(result), [this, action, resume_reception]() {
+                                    return (!resume_reception || tuner_handler->set_reception_enabled(true)) && action();
+                                },
+                std::chrono::steady_clock::now() + std::chrono::seconds(5)});
             command_condition.notify_one();
             return;
         }

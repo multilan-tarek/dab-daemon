@@ -18,12 +18,13 @@ MainHandler::MainHandler(const RuntimeOptions &options)
     );
 
     dbus_root_object->addVTable(
-        sdbus::registerProperty("Version").withGetter([]() {
-            return std::string{"1.0"};
-        }).withUpdateBehavior(sdbus::Flags::CONST_PROPERTY_VALUE),
-        sdbus::registerProperty("Tuners").withGetter([this]() {
-            return get_tuner_paths();
-        })
+                        sdbus::registerProperty("Version").withGetter([]() {
+                                                              return std::string{"1.0"};
+                                                          })
+                            .withUpdateBehavior(sdbus::Flags::CONST_PROPERTY_VALUE),
+                        sdbus::registerProperty("Tuners").withGetter([this]() {
+                            return get_tuner_paths();
+                        })
     ).forInterface("de.multilan.dabdaemon.Manager1");
 
     dbus_connection->addObjectManager(sdbus::ObjectPath{"/de/multilan/dabdaemon"});

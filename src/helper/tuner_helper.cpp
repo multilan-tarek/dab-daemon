@@ -11,7 +11,9 @@ static_assert(DAB_CHANNELS.size() == std::size(TunerHelper::ADC_CLOCK_ENSEMBLE_M
 static_assert(DAB_CHANNELS.size() == std::size(TunerHelper::PLL_NF_ENSEMBLE_MAP));
 
 TunerHelper::Operation::Operation(const TunerHelper &helper, const std::chrono::milliseconds timeout)
-    : helper(helper), previous_active(helper.operation_active), previous_deadline(helper.operation_deadline) {
+    : helper(helper),
+      previous_active(helper.operation_active),
+      previous_deadline(helper.operation_deadline) {
     const auto deadline = std::chrono::steady_clock::now() + timeout;
 
     if (!previous_active) {
@@ -90,7 +92,13 @@ TunerHelper::USBStatus TunerHelper::get_usb_status() const {
     return usb_status;
 }
 
-TunerHelper::TunerHelper(const int tuner_id, libusb_device_handle *device_handle, const std::function<void(const std::vector<uint8_t> &)> &fic_callback, const std::function<void(const std::vector<uint8_t> &)> &msc_callback, const std::function<void(const std::vector<uint8_t> &)> &background_msc_callback) {
+TunerHelper::TunerHelper(
+    const int tuner_id,
+    libusb_device_handle *device_handle,
+    const std::function<void(const std::vector<uint8_t> &)> &fic_callback,
+    const std::function<void(const std::vector<uint8_t> &)> &msc_callback,
+    const std::function<void(const std::vector<uint8_t> &)> &background_msc_callback
+) {
     logger.set_id(tuner_id);
     this->device_handle = device_handle;
     this->fic_callback = fic_callback;
@@ -1048,12 +1056,7 @@ bool TunerHelper::read_data() const {
         logger.warning(
             std::format("Slow data read status_us={} audio_read_us={} fic_us={} "
                         "audio_decode_us={} background_us={} total_us={}",
-                        elapsed_us(started_at, status_done_at),
-                        elapsed_us(status_done_at, audio_read_done_at),
-                        elapsed_us(audio_read_done_at, fic_done_at),
-                        elapsed_us(fic_done_at, audio_done_at),
-                        elapsed_us(audio_done_at, finished_at),
-                        elapsed_us(started_at, finished_at))
+                elapsed_us(started_at, status_done_at), elapsed_us(status_done_at, audio_read_done_at), elapsed_us(audio_read_done_at, fic_done_at), elapsed_us(fic_done_at, audio_done_at), elapsed_us(audio_done_at, finished_at), elapsed_us(started_at, finished_at))
         );
     }
     return !audio_data.empty();
@@ -1091,14 +1094,8 @@ TunerHelper::SignalStatus TunerHelper::get_signal_status() const {
         }
         return status;
     }
-    const uint32_t period = static_cast<uint32_t>(response[4]) << 24
-        | static_cast<uint32_t>(response[5]) << 16
-        | static_cast<uint32_t>(response[6]) << 8
-        | response[7];
-    const uint32_t errors = static_cast<uint32_t>(response[8]) << 24
-        | static_cast<uint32_t>(response[9]) << 16
-        | static_cast<uint32_t>(response[10]) << 8
-        | response[11];
+    const uint32_t period = static_cast<uint32_t>(response[4]) << 24 | static_cast<uint32_t>(response[5]) << 16 | static_cast<uint32_t>(response[6]) << 8 | response[7];
+    const uint32_t errors = static_cast<uint32_t>(response[8]) << 24 | static_cast<uint32_t>(response[9]) << 16 | static_cast<uint32_t>(response[10]) << 8 | response[11];
 
     if (period == 0 || !status.fec_sync) {
         return status;

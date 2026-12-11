@@ -20,13 +20,15 @@ constexpr size_t MAX_NODES = 512;
 constexpr size_t MAX_DEPTH = 12;
 
 struct ParseError {};
+
 struct UnsupportedData {};
 
 class Reader {
 public:
     std::span<const uint8_t> data;
 
-    explicit Reader(const std::span<const uint8_t> data) : data(data) {}
+    explicit Reader(const std::span<const uint8_t> data)
+        : data(data) {}
 
     uint8_t byte() {
         if (data.empty()) {
@@ -91,7 +93,10 @@ public:
         // Broadcast strings must not pass invalid UTF-8 or embedded NULs to D-Bus.
         for (size_t offset = 0; offset < text.size();) {
             const uint8_t first = text[offset];
-            size_t count = first < 0x80 ? 1 : first >= 0xC2 && first <= 0xDF ? 2 : first >= 0xE0 && first <= 0xEF ? 3 : first >= 0xF0 && first <= 0xF4 ? 4 : 0;
+            const size_t count = first < 0x80 ? 1 : first >= 0xC2 && first <= 0xDF ? 2
+                : first >= 0xE0 && first <= 0xEF                                   ? 3
+                : first >= 0xF0 && first <= 0xF4                                   ? 4
+                                                                                   : 0;
             bool valid = count != 0 && count <= text.size() - offset && first != 0;
             for (size_t index = 1; valid && index < count; index++) {
                 valid = (text[offset + index] & 0xC0) == 0x80;
@@ -279,7 +284,8 @@ void parse_tmc(const Node &node, TPEGContentDecoder::Message &message, const std
     field(message, path, "Country code", reader.byte());
     field(message, path, "Location table", reader.byte());
     const auto flags = reader.selector();
-    field(message, path, "Direction", flags & 2 ? "Both" : flags & 1 ? "Positive" : "Negative");
+    field(message, path, "Direction", flags & 2 ? "Both" : flags & 1 ? "Positive"
+                                                                     : "Negative");
     if (flags & 4) {
         field(message, path, "Extent", reader.byte());
     }
@@ -508,7 +514,7 @@ bool TPEGContentDecoder::process_sni(const TPEGDecoder::Component &component, Se
                 body.byte();
                 while (!body.data.empty()) {
                     const auto component_id = body.byte();
-                    auto application = std::ranges::find(service.applications, component_id, &Application::component_id);
+                    const auto application = std::ranges::find(service.applications, component_id, &Application::component_id);
                     std::string description;
                     uint8_t major = 0;
                     uint8_t minor = 0;

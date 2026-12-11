@@ -1,0 +1,45 @@
+# Preserve grouped lookup-table rows; wrap long calls by logical argument.
+BasedOnStyle: LLVM
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ColumnLimit: 0
+BreakBeforeBraces: Attach
+AccessModifierOffset: -4
+IndentCaseLabels: true
+NamespaceIndentation: None
+PointerAlignment: Right
+ReferenceAlignment: Pointer
+DerivePointerAlignment: false
+SpaceBeforeParens: ControlStatements
+SpaceBeforeRangeBasedForLoopColon: false
+AllowShortBlocksOnASingleLine: Never
+AllowShortFunctionsOnASingleLine: Empty
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: false
+AllowShortLambdasOnASingleLine: None
+BinPackArguments: true
+BinPackParameters: false
+AllowAllArgumentsOnNextLine: false
+AllowAllParametersOfDeclarationOnNextLine: false
+BreakConstructorInitializers: BeforeColon
+ConstructorInitializerIndentWidth: 4
+PackConstructorInitializers: Never
+SortIncludes: Never
+IncludeBlocks: Preserve
+InsertBraces: false
+FixNamespaceComments: false
+SpacesInLineCommentPrefix:
+  Minimum: 0
+  Maximum: -1
+AlignAfterOpenBracket: false
+AlignOperands: DontAlign
+AllowShortEnumsOnASingleLine: false
+SpaceAfterTemplateKeyword: false
+SeparateDefinitionBlocks: Always
+ReflowComments: Never
+InsertNewlineAtEOF: true
+BreakAfterOpenBracketFunction: true
+BreakBeforeCloseBracketFunction: true
+AlignTrailingComments:
+  Kind: Never

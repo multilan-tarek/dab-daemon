@@ -11,7 +11,6 @@ inline constexpr std::array<uint32_t, 7> DAB_ANTENNA_LEVEL_CER_THRESHOLDS{
     400,
     250,
     180,
-    0
-};
+    0};
 
 #endif

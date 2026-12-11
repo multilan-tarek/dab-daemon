@@ -4,6 +4,7 @@
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <functional>
 #include <initializer_list>
 #include <libusb-1.0/libusb.h>
@@ -83,7 +84,6 @@ public:
     };
 #endif
 
-
 #if DAB_ENABLE_SPI
     struct ServiceLogo {
         uint32_t service_id = 0;
@@ -101,7 +101,6 @@ public:
         bool operator==(const SPIAsset &other) const = default;
     };
 #endif
-
 
 #if DAB_ENABLE_SLIDESHOW
     struct SlideShowItem {
@@ -124,7 +123,6 @@ public:
         bool operator==(const SlideShowItem &other) const = default;
     };
 #endif
-
 
     struct SignalStatus {
         bool ofdm_lock = false;
@@ -171,7 +169,6 @@ public:
     };
 #endif
 
-
 #if DAB_ENABLE_SCAN
     struct ScanProgress {
         uint16_t current = 0;
@@ -183,11 +180,9 @@ public:
     };
 #endif
 
-
 #if DAB_ENABLE_SCAN
     using ScanResult = EnsembleCache::Ensemble;
 #endif
-
 
     using PropertyChangeCallback = std::function<void(const std::vector<std::string> &)>;
 
@@ -196,6 +191,10 @@ public:
     ~TunerHandler();
 
     void stop();
+
+    bool get_reception_enabled() const;
+
+    bool set_reception_enabled(bool enabled);
 
     std::string get_state() const;
 
@@ -491,6 +490,9 @@ private:
     std::atomic_bool scan_stop_requested = false;
 #endif
     std::thread read_thread;
+    std::mutex reception_mutex;
+    std::condition_variable reception_condition;
+    std::atomic_bool reception_enabled = true;
     std::mutex tuner_mutex;
     mutable std::mutex state_mutex;
     mutable std::mutex property_change_mutex;
@@ -746,7 +748,7 @@ private:
     void expire_emergency_warning();
 #endif
 
-    bool recover_hardware(const std::string &reason);
+    bool recover_hardware(const std::string &reason, bool resuming = false);
 
     void handle_usb_error(int error);
 

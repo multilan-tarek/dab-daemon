@@ -292,3 +292,30 @@ if(BUILD_TESTING AND DAB_ENABLE_SPI AND DAB_ENABLE_SLIDESHOW)
     target_link_libraries(dab_dbus_slideshow_tests PRIVATE $<TARGET_PROPERTY:dab_deamon,LINK_LIBRARIES>)
     add_test(NAME dbus_slideshow COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:dab_dbus_slideshow_tests>)
 endif()
+
+if(BUILD_TESTING AND DAB_ENABLE_EWS)
+    add_executable(dab_fic_ews_tests tests/fic_ews_test.cpp src/decoder/fic_decoder.cpp)
+    target_compile_definitions(dab_fic_ews_tests PRIVATE $<TARGET_PROPERTY:dab_deamon,COMPILE_DEFINITIONS>)
+    target_include_directories(dab_fic_ews_tests PRIVATE src/decoder)
+    target_link_libraries(dab_fic_ews_tests PRIVATE Threads::Threads)
+    add_test(NAME fic_ews COMMAND dab_fic_ews_tests)
+endif()
+
+if(BUILD_TESTING)
+    find_program(DBUS_RUN_SESSION_EXECUTABLE dbus-run-session REQUIRED)
+    set(DAB_RECEPTION_TEST_SOURCES ${DAB_SOURCES})
+    list(REMOVE_ITEM DAB_RECEPTION_TEST_SOURCES src/main.cpp)
+    add_executable(dab_reception_tests tests/tuner_reception_test.cpp ${DAB_RECEPTION_TEST_SOURCES})
+    target_compile_definitions(dab_reception_tests PRIVATE $<TARGET_PROPERTY:dab_deamon,COMPILE_DEFINITIONS>)
+    target_compile_options(dab_reception_tests PRIVATE -fno-access-control)
+    target_link_options(dab_reception_tests PRIVATE
+            -Wl,--wrap=libusb_bulk_transfer
+            -Wl,--wrap=_ZNK11TunerHelper8power_upEv
+            -Wl,--wrap=_ZN11TunerHelper13set_frequencyEj
+            -Wl,--wrap=_ZN11TunerHelper15open_subchannelEh
+            -Wl,--wrap=_ZNK11TunerHelper17get_signal_statusEv
+            -Wl,--wrap=_ZNK11TunerHelper9read_dataEv)
+    target_link_libraries(dab_reception_tests PRIVATE $<TARGET_PROPERTY:dab_deamon,LINK_LIBRARIES>)
+    add_test(NAME reception COMMAND ${DBUS_RUN_SESSION_EXECUTABLE} -- $<TARGET_FILE:dab_reception_tests>)
+    set_tests_properties(reception PROPERTIES TIMEOUT 20)
+endif()

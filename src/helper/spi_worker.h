@@ -13,10 +13,13 @@
 class SPIWorker {
 public:
     SPIWorker();
+
     ~SPIWorker();
 
     bool submit(std::function<void()> action, size_t bytes = 0);
+
     void reset(const std::function<void()> &action);
+
     void stop();
 
 private:

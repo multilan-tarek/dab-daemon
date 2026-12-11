@@ -2,15 +2,15 @@
 
 | Item | Value |
 | --- | --- |
-| Bus | User/session bus |
+| Bus | Session bus |
 | Service | `de.multilan.dabdaemon` |
 | Manager | `/de/multilan/dabdaemon` |
 | Tuner | `/de/multilan/dabdaemon/tuner<id>` |
 
-All application properties are read-only. Optional interfaces depend on the
+All properties are read-only. Optional interfaces depend on the
 [build flags](building.md#feature-flags).
 
-Interface names below use the prefix `de.multilan.dabdaemon.`.\
+Interface names below use the prefix `de.multilan.dabdaemon.`.
 Struct signatures and field order are listed in [Data types](dbus-types.md).
 
 ## Manager1
@@ -58,7 +58,8 @@ busctl --user get-property de.multilan.dabdaemon /de/multilan/dabdaemon \
 busctl --user introspect de.multilan.dabdaemon /de/multilan/dabdaemon/tuner0
 ```
 
-Tune `5C`, wait for `Services`, then select Dlf (`0xD210`):
+Tune `5C`, wait for `Services`, then select a returned service ID
+(`0xD210` is an example):
 
 ```sh
 busctl --user call de.multilan.dabdaemon /de/multilan/dabdaemon/tuner0 \
@@ -90,20 +91,42 @@ Always present. `DataApplication` and `SetDataService` require SPI, Journaline o
 | `Ensembles` | [EnsembleEntry[]](dbus-types.md#ensembleentry) | Persistent database of known ensembles and their stations. |
 | `EnsembleStatus` | [EnsembleStatus](dbus-types.md#ensemblestatus) | Ensemble identity, service counts, alarms, time offset, and change signalling. |
 | `Frequency` | `u` | Tuned frequency in kHz. |
+| `ReceptionEnabled` | `b` | Reception is enabled; true by default. |
 | `Service` | [Service](dbus-types.md#service) | Selected radio station; ID zero means no radio station is selected. |
 | `ServiceComponents` | [ServiceComponent[]](dbus-types.md#servicecomponent) | Programme/data components, packet parameters, and user applications. |
 | `Services` | [Service[]](dbus-types.md#service) | Last complete station list of the current ensemble, including local logo paths. |
 | `ServicesReady` | `b` | Current station data is complete and stable. |
-| `State` | `s` | Initializing, Error, Disconnected, Idle, Tuned, Playing, Receiving, or Scanning. |
+| `State` | `s` | Initializing, Error, Disconnected, Standby, Idle, Tuned, Playing, Receiving, or Scanning. |
 
 | Method | Arguments | Returns | Action |
 | --- | --- | --- | --- |
+| `SetReceptionEnabled` | `enabled: b` | `success: b` | Enable or pause reception; see [Standby](#standby). |
 | `CloseService` | — | `success: b` | Close the current main service. Automatic SPI reception may continue. |
 | `SetDataService` | `service_id: u`, `data_service: b`, `component_id: y`, `application_type: q` | `success: b` | Select a packet component and application; see [Data reception](#data-reception). |
 | `SetEnsemble` | `ensemble: s` | `success: b` | Tune a Band III channel name, for example 5C. |
 | `SetFrequency` | `frequency_khz: u` | `success: b` | Tune a frequency in kHz; clears the current station selection. |
 | `SetService` | `service_id: q` | `success: b` | Select a programme service ID from Services on the tuned ensemble. |
 | `SetAudioComponent` | `service_id: q`, `component_id: y` | `success: b` | Select a known, unencrypted AAC/MP2 component of a programme service on the tuned ensemble. |
+
+### Standby
+
+`SetReceptionEnabled(false)` pauses receiver polling and background data reception.
+Frequency, station, audio component and cached lists are retained. The daemon
+stays available on D-Bus; the receiver is not powered down.
+
+`State` becomes `Standby`, `AudioCodec` is empty and signal status is unavailable.
+The audio FIFO is closed and queued audio is discarded. Pausing an active scan
+or seek is rejected.
+
+`SetReceptionEnabled(true)` reinitializes the hardware and selected streams.
+Audio waits for fresh stable signal. A failed resume returns `false`, leaves
+reception disabled and reports the failure through `State`.
+
+Other control methods resume reception before executing, including `CloseService`.
+Property reads do not wake the receiver. Explicit resumes do not count as
+hardware fault recovery.
+
+### Audio selection
 
 - `SetService` selects primary audio. For another component, pass its SCIdS
   from `ServiceComponents` to `SetAudioComponent`.
@@ -112,6 +135,8 @@ Always present. `DataApplication` and `SetDataService` require SPI, Journaline o
 - `Service` describes the active audio component; `Services` and `Ensembles`
   describe primary audio. `AudioComponent` reports the active SCIdS.
 - Closing the service or removing its selected component stops playback.
+
+### Ensembles
 
 `Ensembles` is shared by all tuners and persisted in `ensembles.cache`
 ([cache paths](building.md#runtime-options)). Complete reception replaces the
@@ -216,7 +241,7 @@ cached. `StopTPEG` keeps the cache; changing the ensemble or transport clears it
 
 | Method | Arguments | Returns | Action |
 | --- | --- | --- | --- |
-| `GetTPEGFrames` | `since_sequence: t`, `limit: q` | [TPEGFrame[]](dbus-types.md#tpegframe) | Frames strictly after since_sequence; limit 0 uses 32, maximum 128. |
+| `GetTPEGFrames` | `since_sequence: t`, `limit: q` | [TPEGFrame[]](dbus-types.md#tpegframe) | Frames strictly after since_sequence; see [TPEG history](#tpeg-history). |
 | `GetTPEGServices` | — | [TPEGServiceIdentifier[]](dbus-types.md#tpegserviceidentifier) | Service identifiers received in TPEG directory data. |
 | `GetTPEGServiceInformation` | — | [TPEGServiceInformation[]](dbus-types.md#tpegserviceinformation) | SNI names, descriptions and application mappings. |
 | `GetTPEGMessages` | — | [TPEGMessage[]](dbus-types.md#tpegmessage) | Latest received version of each decoded message, including cancellations and expired entries. |
@@ -351,6 +376,8 @@ before their names and descriptions arrive.
 
 ## History
 
+### FIC history
+
 `GetFICFigures` returns `generation`, `oldest_sequence`, `revision` and `figures`.
 Pass the last received sequence as `since_sequence` for the next page.
 
@@ -362,6 +389,11 @@ Pass the last received sequence as `since_sequence` for the next page.
 FIC sequences continue across reception resets. Clear the cursor when the tuner
 is replaced.
 
-`GetTPEGFrames` returns frames after `since_sequence`. History holds 128 frames;
-`limit = 0` returns up to 32. Clear the cursor on a transport reset or tuner change.
-`StopTPEG` keeps the history.
+### TPEG history
+
+`GetTPEGFrames` returns frames strictly after `since_sequence`.
+
+- History: 128 frames; up to 128 per call
+- `limit = 0`: Up to 32 frames
+- Transport reset or tuner change: Clear the cursor
+- `StopTPEG`: Retain the history

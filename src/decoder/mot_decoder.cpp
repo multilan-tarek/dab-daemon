@@ -501,8 +501,7 @@ MOTDecoder::Statistics MOTDecoder::get_statistics() const {
         statistics_group_crc_errors.load(std::memory_order_relaxed),
         statistics_segments.load(std::memory_order_relaxed),
         statistics_directories.load(std::memory_order_relaxed),
-        statistics_objects.load(std::memory_order_relaxed)
-    };
+        statistics_objects.load(std::memory_order_relaxed)};
 }
 #endif
 

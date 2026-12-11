@@ -89,10 +89,10 @@ public:
 
     // Values for ADC_CLOCK_FREQ_* enums
     constexpr static uint8_t ADC_CLOCK_CONFIG[4][7] = {
-        {0x08, 0x01, 0x13, 0x25, 0x06, 0x7D, 0xB4}, // Based 24.576MHz,	8MHz	   External Clock21
-        {0x06, 0x01, 0x0F, 0x27, 0x07, 0x60, 0xB8}, // Based 24.576MHz,	8.192MHz   External Clock20
+        {0x08, 0x01, 0x13, 0x25, 0x06, 0x7D, 0xB4}, // Based 24.576MHz,    8MHz       External Clock21
+        {0x06, 0x01, 0x0F, 0x27, 0x07, 0x60, 0xB8}, // Based 24.576MHz,    8.192MHz   External Clock20
         {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}, // Based 24.576MHz,   9MHz       Unsupported Clock
-        {0x0C, 0x01, 0x1F, 0x27, 0x06, 0xE1, 0xB8} // Based 24.576MHz,	9.6MHz	   External Clock22
+        {0x0C, 0x01, 0x1F, 0x27, 0x06, 0xE1, 0xB8} // Based 24.576MHz,    9.6MHz       External Clock22
     };
 
     static constexpr uint8_t ADC_CLOCK_ENSEMBLE_MAP[]{
@@ -205,7 +205,13 @@ public:
     static constexpr uint8_t RTV_DAB_FEC_LOCK_MASK = 0x02;
     static constexpr uint8_t RTV_DAB_CHANNEL_LOCK_OK = (RTV_DAB_OFDM_LOCK_MASK | RTV_DAB_FEC_LOCK_MASK);
 
-    explicit TunerHelper(int tuner_id, libusb_device_handle *device_handle, const std::function<void(const std::vector<uint8_t> &)> &fic_callback, const std::function<void(const std::vector<uint8_t> &)> &msc_callback, const std::function<void(const std::vector<uint8_t> &)> &background_msc_callback = nullptr);
+    explicit TunerHelper(
+        int tuner_id,
+        libusb_device_handle *device_handle,
+        const std::function<void(const std::vector<uint8_t> &)> &fic_callback,
+        const std::function<void(const std::vector<uint8_t> &)> &msc_callback,
+        const std::function<void(const std::vector<uint8_t> &)> &background_msc_callback = nullptr
+    );
 
     void switch_page(RegisterPage register_page) const;
 

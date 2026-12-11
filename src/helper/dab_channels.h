@@ -53,8 +53,7 @@ constexpr std::array DAB_CHANNELS{
     DABChannel{"13C", 234208},
     DABChannel{"13D", 235776},
     DABChannel{"13E", 237488},
-    DABChannel{"13F", 239200}
-};
+    DABChannel{"13F", 239200}};
 
 inline std::optional<size_t> get_dab_channel_index(const uint32_t frequency) {
     for (size_t index = 0; index < DAB_CHANNELS.size(); index++) {

@@ -1,16 +1,6 @@
 # Demo application setup
 
 Requires a Linux desktop, Python 3.11+ and `mpv` for audio playback.
-
-```sh
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r tools/requirements.txt
-python tools/dabctl.py
-```
-
-For fish, activate with `source .venv/bin/activate.fish`.
-
 Install `mpv` with your package manager:
 
 | Distribution | Command |
@@ -19,4 +9,16 @@ Install `mpv` with your package manager:
 | Fedora | `sudo dnf install mpv` |
 | Arch | `sudo pacman -S mpv` |
 
-Start the daemon in the same desktop session. See the [GUI guide](gui-details.md).
+Start the daemon using the [quick start](../README.md#build-and-run).
+Then run these commands from the repository root in the same desktop session:
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r tools/requirements.txt
+python tools/dabctl.py
+```
+
+For fish, activate with `source .venv/bin/activate.fish`.
+
+[Tuning, playback and diagnostics](gui-details.md)

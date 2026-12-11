@@ -1,0 +1,3 @@
+# Keep third-party Reed-Solomon sources and reference fixtures unchanged.
+src/decoder/fec/**
+tests/rs_reference/**

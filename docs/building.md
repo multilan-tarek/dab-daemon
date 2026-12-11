@@ -7,14 +7,12 @@
 - CMake 4.2+, pkg-config, Make or Ninja
 - sdbus-c++ 2.x and libusb 1.0 development packages
 - zlib development package for SPI or Journaline
+- `dbus-run-session` when tests are enabled (default)
 
-## Build
+## Build and run
 
-```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel
-./build/dab_deamon
-```
+Use the [quick-start commands](../README.md#build-and-run) from the repository root.
+See [Feature flags](#feature-flags) for optional components.
 
 ## Runtime options
 

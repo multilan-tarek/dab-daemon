@@ -279,8 +279,8 @@ bool is_background_data_component(const FICDecoder::ServiceComponent &component,
 }
 
 TunerHandler::TunerHandler(const int id, libusb_device_handle *device_handle, const RuntimeOptions &options)
-    : ensemble_cache(id, options.cache_directory)
-    , receiver_priority(options.receiver_priority < 0 ? DAB_RECEIVER_REALTIME_PRIORITY : options.receiver_priority) {
+    : ensemble_cache(id, options.cache_directory),
+      receiver_priority(options.receiver_priority < 0 ? DAB_RECEIVER_REALTIME_PRIORITY : options.receiver_priority) {
     logger.set_id(id);
     fic_logger.set_id(id);
     msc_logger.set_id(id);
@@ -296,7 +296,15 @@ TunerHandler::TunerHandler(const int id, libusb_device_handle *device_handle, co
 #endif
 
     this->device_handle = device_handle;
-    this->fic_decoder = new FICDecoder(partial(&TunerHandler::ensemble_data_event, this), partial(&TunerHandler::ensemble_status_data_event, this), partial(&TunerHandler::service_data_event, this), partial(&TunerHandler::service_removed_event, this), partial(&TunerHandler::service_component_data_event, this), partial(&TunerHandler::service_component_removed_event, this), partial(&TunerHandler::date_time_data_event, this));
+    this->fic_decoder = new FICDecoder(
+        partial(&TunerHandler::ensemble_data_event, this),
+        partial(&TunerHandler::ensemble_status_data_event, this),
+        partial(&TunerHandler::service_data_event, this),
+        partial(&TunerHandler::service_removed_event, this),
+        partial(&TunerHandler::service_component_data_event, this),
+        partial(&TunerHandler::service_component_removed_event, this),
+        partial(&TunerHandler::date_time_data_event, this)
+    );
     this->dynamic_label_decoder = new DynamicLabelDecoder(partial(&TunerHandler::audio_text_event, this));
 #if DAB_ENABLE_SLIDESHOW
     this->slideshow_decoder = new SlideShowDecoder(partial(&TunerHandler::slideshow_object_event, this), partial(&TunerHandler::slideshow_display_event, this), partial(&TunerHandler::slideshow_removed_event, this));
@@ -431,6 +439,68 @@ void TunerHandler::stop() {
     if (helper) {
         helper->cancel_operations();
     }
+
+    {
+        const std::lock_guard lock(reception_mutex);
+    }
+
+    reception_condition.notify_all();
+}
+
+bool TunerHandler::get_reception_enabled() const {
+    return reception_enabled.load();
+}
+
+bool TunerHandler::set_reception_enabled(const bool enabled) {
+    {
+        const std::lock_guard state_lock(state_mutex);
+
+        if (!initialized || device_lost || !running) {
+            return false;
+        }
+    }
+
+    if (enabled == reception_enabled.load()) {
+        return true;
+    }
+
+#if DAB_ENABLE_SCAN
+    if (!enabled && scan_active.load()) {
+        return false;
+    }
+#endif
+
+    // Let a busy realtime receiver yield at its next cycle boundary.
+    if (!enabled) {
+        reception_enabled = false;
+    }
+
+    // Include deferred hardware work in the completed pause operation.
+    std::unique_lock reception_lock(reception_mutex);
+
+    if (!running) {
+        return false;
+    }
+
+    if (enabled) {
+        if (!recover_hardware("reception resume", true) || !running) {
+            return false;
+        }
+    } else {
+        const std::lock_guard tuner_lock(tuner_mutex);
+#if DAB_ENABLE_AUDIO
+        audio_mute.reset();
+        audio_pipe->discard_buffered();
+        audio_pipe->close();
+#endif
+    }
+
+    reception_enabled = enabled;
+    reception_lock.unlock();
+    reception_condition.notify_all();
+    logger.info(std::format("Reception enabled={}", enabled));
+    notify_property_changes({"ReceptionEnabled", "State", "SignalStatus", "AudioCodec"});
+    return true;
 }
 
 void TunerHandler::set_property_change_callback(const PropertyChangeCallback &callback) {
@@ -536,6 +606,10 @@ std::string TunerHandler::get_state() const {
         return "Initializing";
     }
 
+    if (!reception_enabled.load()) {
+        return "Standby";
+    }
+
 #if DAB_ENABLE_SCAN
     if (scan_active.load()) {
         return "Scanning";
@@ -600,10 +674,9 @@ FICDecoder::FigureHistory TunerHandler::get_fic_figures(const uint64_t since_seq
 }
 #endif
 
-
 TunerHandler::SignalStatus TunerHandler::get_signal_status() const {
     const std::lock_guard lock(state_mutex);
-    return signal_status;
+    return reception_enabled.load() ? signal_status : SignalStatus{};
 }
 
 #if DAB_ENABLE_FIDC
@@ -613,14 +686,12 @@ std::vector<FICDecoder::FIDCEntry> TunerHandler::get_fidc_entries() const {
 }
 #endif
 
-
 #if DAB_ENABLE_EWS
 FICDecoder::EmergencyWarningStatus TunerHandler::get_emergency_warning_status() const {
     const std::lock_guard lock(state_mutex);
     return emergency_warning_status;
 }
 #endif
-
 
 FICDecoder::Service TunerHandler::get_service() const {
     const std::lock_guard lock(state_mutex);
@@ -651,9 +722,12 @@ std::string TunerHandler::get_audio_pipe() const {
 }
 #endif
 
-
 #if DAB_ENABLE_AUDIO
 std::string TunerHandler::get_audio_codec() const {
+    if (!reception_enabled.load()) {
+        return {};
+    }
+
     switch (audio_codec.load()) {
         case AudioCodec::AAC:
             return "aac";
@@ -701,14 +775,12 @@ void TunerHandler::update_audio_statistics() {
 }
 #endif
 
-
 #if DAB_ENABLE_SLIDESHOW
 std::string TunerHandler::get_slideshow() const {
     const std::lock_guard lock(state_mutex);
     return current_slideshow_path;
 }
 #endif
-
 
 #if DAB_ENABLE_SLIDESHOW
 std::vector<TunerHandler::SlideShowItem> TunerHandler::get_slideshow_items() const {
@@ -724,14 +796,12 @@ std::vector<TunerHandler::SlideShowItem> TunerHandler::get_slideshow_items() con
 }
 #endif
 
-
 #if DAB_ENABLE_SLIDESHOW && DAB_ENABLE_DIAGNOSTICS
 SlideShowDecoder::Statistics TunerHandler::get_slideshow_statistics() const {
     const std::lock_guard lock(state_mutex);
     return slideshow_statistics;
 }
 #endif
-
 
 std::string TunerHandler::get_dls() const {
     const std::lock_guard lock(state_mutex);
@@ -766,7 +836,6 @@ std::vector<FICDecoder::Service> TunerHandler::get_services() const {
     return published_services;
 }
 
-
 std::vector<FICDecoder::ServiceComponent> TunerHandler::get_service_components() const {
     const std::lock_guard lock(state_mutex);
     std::vector<FICDecoder::ServiceComponent> result;
@@ -786,14 +855,12 @@ std::vector<FICDecoder::ServiceLink> TunerHandler::get_service_links() const {
 }
 #endif
 
-
 #if DAB_ENABLE_FREQUENCY_INFO
 std::vector<FICDecoder::FrequencyInformation> TunerHandler::get_frequency_information() const {
     const std::lock_guard lock(state_mutex);
     return frequency_information;
 }
 #endif
-
 
 #if DAB_ENABLE_SERVICE_LINKING
 std::vector<FICDecoder::OtherEnsembleService> TunerHandler::get_other_ensemble_services() const {
@@ -802,14 +869,12 @@ std::vector<FICDecoder::OtherEnsembleService> TunerHandler::get_other_ensemble_s
 }
 #endif
 
-
 #if DAB_ENABLE_ANNOUNCEMENTS
 std::vector<FICDecoder::OEAnnouncementSupport> TunerHandler::get_oe_announcement_support() const {
     const std::lock_guard lock(state_mutex);
     return oe_announcement_support;
 }
 #endif
-
 
 #if DAB_ENABLE_ANNOUNCEMENTS
 std::vector<FICDecoder::OEAnnouncementSwitch> TunerHandler::get_oe_announcement_switches() const {
@@ -818,14 +883,12 @@ std::vector<FICDecoder::OEAnnouncementSwitch> TunerHandler::get_oe_announcement_
 }
 #endif
 
-
 #if DAB_ENABLE_ANNOUNCEMENTS
 std::vector<FICDecoder::FMAnnouncementSupport> TunerHandler::get_fm_announcement_support() const {
     const std::lock_guard lock(state_mutex);
     return fm_announcement_support;
 }
 #endif
-
 
 #if DAB_ENABLE_ANNOUNCEMENTS
 std::vector<FICDecoder::FMAnnouncementSwitch> TunerHandler::get_fm_announcement_switches() const {
@@ -834,14 +897,12 @@ std::vector<FICDecoder::FMAnnouncementSwitch> TunerHandler::get_fm_announcement_
 }
 #endif
 
-
 #if DAB_ENABLE_SPI
 uint64_t TunerHandler::get_spi_revision() const {
     const std::lock_guard lock(state_mutex);
     return spi_revision;
 }
 #endif
-
 
 #if DAB_ENABLE_SPI
 std::vector<SPIDecoder::ServiceInformation> TunerHandler::get_service_information(const uint32_t service_id, const bool data_service, const uint8_t component_id) const {
@@ -870,7 +931,6 @@ std::vector<SPIDecoder::ServiceInformation> TunerHandler::get_service_informatio
     return result;
 }
 #endif
-
 
 #if DAB_ENABLE_SPI
 std::vector<SPIDecoder::Programme> TunerHandler::get_programme(const uint32_t service_id, const bool data_service, const uint8_t component_id, const int64_t timestamp) const {
@@ -908,7 +968,6 @@ std::vector<SPIDecoder::Programme> TunerHandler::get_programme(const uint32_t se
     return result;
 }
 #endif
-
 
 #if DAB_ENABLE_SPI
 std::vector<SPIDecoder::Programme> TunerHandler::get_schedule(const uint32_t service_id, const bool data_service, const uint8_t component_id, const int64_t from, const int64_t to) const {
@@ -951,7 +1010,6 @@ std::vector<SPIDecoder::Programme> TunerHandler::get_schedule(const uint32_t ser
 }
 #endif
 
-
 #if DAB_ENABLE_SPI
 std::vector<SPIDecoder::Programme> TunerHandler::get_group_programmes(const std::string &group_id, const uint32_t short_id) const {
     const std::lock_guard lock(state_mutex);
@@ -971,7 +1029,6 @@ std::vector<SPIDecoder::Programme> TunerHandler::get_group_programmes(const std:
     return result;
 }
 #endif
-
 
 #if DAB_ENABLE_SPI
 std::vector<SPIDecoder::ProgrammeGroup> TunerHandler::get_programme_groups() const {
@@ -993,7 +1050,6 @@ std::vector<SPIDecoder::ProgrammeGroup> TunerHandler::get_programme_groups() con
 }
 #endif
 
-
 #if DAB_ENABLE_SPI
 std::vector<TunerHandler::SPIAsset> TunerHandler::get_spi_assets() const {
     const std::lock_guard lock(state_mutex);
@@ -1007,7 +1063,6 @@ std::vector<TunerHandler::SPIAsset> TunerHandler::get_spi_assets() const {
     return result;
 }
 #endif
-
 
 #if DAB_ENABLE_SPI
 std::vector<TunerHandler::ServiceLogo> TunerHandler::get_service_logos() const {
@@ -1049,7 +1104,6 @@ std::vector<TunerHandler::ServiceLogo> TunerHandler::get_service_logos() const {
     return result;
 }
 #endif
-
 
 #if DAB_ENABLE_SPI
 std::map<uint32_t, std::string> TunerHandler::get_logo_paths() const {
@@ -1128,7 +1182,6 @@ std::map<uint32_t, std::string> TunerHandler::get_logo_paths() const {
 }
 #endif
 
-
 #if DAB_ENABLE_SPI
 std::vector<TunerHandler::SPIObject> TunerHandler::get_spi_objects() const {
     const std::lock_guard lock(state_mutex);
@@ -1143,7 +1196,6 @@ std::vector<TunerHandler::SPIObject> TunerHandler::get_spi_objects() const {
 }
 #endif
 
-
 #if DAB_ENABLE_DATA_APPLICATIONS
 std::string TunerHandler::get_data_application() const {
     const std::lock_guard lock(state_mutex);
@@ -1155,7 +1207,6 @@ std::string TunerHandler::get_data_application() const {
     return get_data_application_name(current_data_application);
 }
 #endif
-
 
 #if DAB_ENABLE_DIAGNOSTICS && DAB_ENABLE_PACKET
 TunerHandler::DataPathStatistics TunerHandler::get_data_path_statistics() const {
@@ -1195,7 +1246,6 @@ TunerHandler::DataPathStatistics TunerHandler::get_data_path_statistics() const 
 }
 #endif
 
-
 #if DAB_ENABLE_JOURNALINE
 uint64_t TunerHandler::get_journaline_revision() const {
     const std::lock_guard lock(state_mutex);
@@ -1203,14 +1253,12 @@ uint64_t TunerHandler::get_journaline_revision() const {
 }
 #endif
 
-
 #if DAB_ENABLE_JOURNALINE
 JournalineDecoder::Status TunerHandler::get_journaline_status() const {
     const std::lock_guard lock(state_mutex);
     return journaline_status;
 }
 #endif
-
 
 #if DAB_ENABLE_JOURNALINE
 std::vector<JournalineDecoder::IndexEntry> TunerHandler::get_journaline_index() const {
@@ -1226,7 +1274,6 @@ std::vector<JournalineDecoder::IndexEntry> TunerHandler::get_journaline_index() 
 }
 #endif
 
-
 #if DAB_ENABLE_JOURNALINE
 std::vector<JournalineDecoder::Object> TunerHandler::get_journaline_object(const uint16_t object_id) const {
     const std::lock_guard lock(state_mutex);
@@ -1240,7 +1287,6 @@ std::vector<JournalineDecoder::Object> TunerHandler::get_journaline_object(const
     return {};
 }
 #endif
-
 
 #if DAB_ENABLE_TPEG
 bool TunerHandler::get_tpeg_receiving() const {
@@ -1288,7 +1334,6 @@ bool TunerHandler::stop_tpeg() {
 }
 #endif
 
-
 #if DAB_ENABLE_TPEG
 uint64_t TunerHandler::get_tpeg_revision() const {
     const std::lock_guard lock(state_mutex);
@@ -1296,14 +1341,12 @@ uint64_t TunerHandler::get_tpeg_revision() const {
 }
 #endif
 
-
 #if DAB_ENABLE_TPEG
 TPEGDecoder::Status TunerHandler::get_tpeg_status() const {
     const std::lock_guard lock(state_mutex);
     return tpeg_status;
 }
 #endif
-
 
 #if DAB_ENABLE_TPEG
 TPEGContentDecoder::Status TunerHandler::get_tpeg_content_status() const {
@@ -1327,7 +1370,6 @@ std::vector<TPEGDecoder::ServiceIdentifier> TunerHandler::get_tpeg_services() co
 }
 #endif
 
-
 #if DAB_ENABLE_TPEG
 std::vector<TPEGDecoder::Frame> TunerHandler::get_tpeg_frames(const uint64_t since_sequence, const uint16_t limit) const {
     const std::lock_guard lock(state_mutex);
@@ -1350,7 +1392,6 @@ std::vector<TPEGDecoder::Frame> TunerHandler::get_tpeg_frames(const uint64_t sin
 }
 #endif
 
-
 std::vector<DABChannel> TunerHandler::get_band_iii_channels() const {
     return {DAB_CHANNELS.begin(), DAB_CHANNELS.end()};
 }
@@ -1361,7 +1402,6 @@ std::string TunerHandler::get_scan_state() const {
     return scan_state;
 }
 #endif
-
 
 #if DAB_ENABLE_SCAN
 std::string TunerHandler::get_scan_mode() const {
@@ -1390,7 +1430,6 @@ std::string TunerHandler::get_scan_mode() const {
 }
 #endif
 
-
 #if DAB_ENABLE_SCAN
 std::vector<std::string> TunerHandler::get_scan_modes() const {
     std::vector<std::string> modes;
@@ -1408,7 +1447,6 @@ std::vector<std::string> TunerHandler::get_scan_modes() const {
 }
 #endif
 
-
 #if DAB_ENABLE_SCAN
 TunerHandler::ScanProgress TunerHandler::get_scan_progress() const {
     const std::lock_guard lock(state_mutex);
@@ -1416,14 +1454,12 @@ TunerHandler::ScanProgress TunerHandler::get_scan_progress() const {
 }
 #endif
 
-
 #if DAB_ENABLE_SCAN
 std::vector<TunerHandler::ScanResult> TunerHandler::get_scan_results() const {
     const std::lock_guard lock(state_mutex);
     return scan_results;
 }
 #endif
-
 
 #if DAB_ENABLE_SCAN
 bool TunerHandler::start_scan(const std::string &mode) {
@@ -1459,20 +1495,17 @@ bool TunerHandler::start_scan(const std::string &mode) {
 }
 #endif
 
-
 #if DAB_ENABLE_SCAN
 bool TunerHandler::seek_up() {
     return start_scan_mode(ScanMode::SeekUp);
 }
 #endif
 
-
 #if DAB_ENABLE_SCAN
 bool TunerHandler::seek_down() {
     return start_scan_mode(ScanMode::SeekDown);
 }
 #endif
-
 
 #if DAB_ENABLE_SCAN
 bool TunerHandler::start_scan_mode(const ScanMode requested_mode) {
@@ -1505,7 +1538,8 @@ bool TunerHandler::start_scan_mode(const ScanMode requested_mode) {
             if (seeking) {
                 const auto current = get_dab_channel_index(frequency);
                 const size_t step = requested_mode == ScanMode::SeekUp ? 1 : DAB_CHANNELS.size() - 1;
-                scan_channel_index = current ? (*current + step) % DAB_CHANNELS.size() : requested_mode == ScanMode::SeekUp ? 0 : DAB_CHANNELS.size() - 1;
+                scan_channel_index = current ? (*current + step) % DAB_CHANNELS.size() : requested_mode == ScanMode::SeekUp ? 0
+                                                                                                                            : DAB_CHANNELS.size() - 1;
             }
 
             scan_saved_frequency = frequency;
@@ -1558,20 +1592,17 @@ bool TunerHandler::start_scan_mode(const ScanMode requested_mode) {
 }
 #endif
 
-
 #if DAB_ENABLE_SCAN
 bool TunerHandler::stop_seek() {
     return stop_scan_mode(true);
 }
 #endif
 
-
 #if DAB_ENABLE_SCAN
 bool TunerHandler::stop_scan() {
     return stop_scan_mode(false);
 }
 #endif
-
 
 #if DAB_ENABLE_SCAN
 bool TunerHandler::stop_scan_mode(const bool seek_only) {
@@ -1591,7 +1622,6 @@ bool TunerHandler::stop_scan_mode(const bool seek_only) {
     return true;
 }
 #endif
-
 
 bool TunerHandler::set_frequency(const uint32_t frequency) {
 #if DAB_ENABLE_SCAN
@@ -1938,7 +1968,6 @@ bool TunerHandler::set_data_service(const uint32_t service_id, const bool data_s
 }
 #endif
 
-
 #if DAB_ENABLE_DATA_APPLICATIONS
 bool TunerHandler::select_data_service(const uint32_t service_id, const bool data_service, const uint8_t component_id, const uint16_t application_type, const bool automatic) {
     if (!initialized) {
@@ -2140,7 +2169,6 @@ bool TunerHandler::select_data_service(const uint32_t service_id, const bool dat
 }
 #endif
 
-
 bool TunerHandler::close_service() {
     if (!initialized) {
         logger.warning("Cannot close service before initialization");
@@ -2282,7 +2310,6 @@ void TunerHandler::capture_scan_result() {
 }
 #endif
 
-
 #if DAB_ENABLE_SCAN
 void TunerHandler::finish_scan(ScanOutcome outcome) {
     uint32_t restore_frequency = 0;
@@ -2354,7 +2381,6 @@ void TunerHandler::finish_scan(ScanOutcome outcome) {
 }
 #endif
 
-
 #if DAB_ENABLE_SCAN
 void TunerHandler::scan_step() {
     if (!scan_active.load()) {
@@ -2396,8 +2422,7 @@ void TunerHandler::scan_step() {
                 static_cast<uint16_t>(seeking ? scan_channels_checked : channel_index + 1),
                 static_cast<uint16_t>(DAB_CHANNELS.size()),
                 std::string(channel.name),
-                channel.frequency
-            };
+                channel.frequency};
         }
 
         notify_property_changes({"ScanProgress"});
@@ -2585,7 +2610,6 @@ void TunerHandler::scan_step() {
 }
 #endif
 
-
 #if DAB_ENABLE_SCAN
 void TunerHandler::try_restore_scan_service() {
     if (scan_active.load()) {
@@ -2654,6 +2678,15 @@ void TunerHandler::handle() {
 #endif
 
     while (running) {
+        std::unique_lock reception_lock(reception_mutex);
+        reception_condition.wait(reception_lock, [this]() {
+            return !running || reception_enabled.load();
+        });
+
+        if (!running) {
+            break;
+        }
+
         const auto now = std::chrono::steady_clock::now();
         auto locked_at = now;
         auto signal_done_at = now;
@@ -2769,6 +2802,8 @@ void TunerHandler::handle() {
             };
             logger.warning(std::format("Slow receive cycle lock_us={} signal_us={} data_us={} post_us={} total_us={}", elapsed_us(now, locked_at), elapsed_us(locked_at, signal_done_at), elapsed_us(signal_done_at, data_done_at), elapsed_us(data_done_at, finished_at), elapsed_us(now, finished_at)));
         }
+
+        reception_lock.unlock();
 
         // USB reads and decoding already pace busy audio cycles. Do not delay
         // the next FIFO drain by another 20 ms after consuming a full block.
@@ -3009,7 +3044,6 @@ void TunerHandler::access_unit_event(const MSCDecoder::AccessUnit &access_unit) 
 }
 #endif
 
-
 #if DAB_ENABLE_MP2
 void TunerHandler::mp2_frame_event(const MP2Decoder::Frame &frame) const {
     if (!audio_service_active || audio_codec.load() != AudioCodec::MP2 || audio_mute.is_muted()) {
@@ -3019,7 +3053,6 @@ void TunerHandler::mp2_frame_event(const MP2Decoder::Frame &frame) const {
     audio_pipe->write(frame.data);
 }
 #endif
-
 
 void TunerHandler::pad_data_event(const std::vector<uint8_t> &xpad_data, const std::array<uint8_t, 2> &fpad_data) {
     pad_decoder->process(xpad_data, fpad_data);
@@ -3077,7 +3110,6 @@ void TunerHandler::packet_data_event(const std::vector<uint8_t> &data) const {
 }
 #endif
 
-
 #if DAB_ENABLE_BACKGROUND_DATA
 void TunerHandler::background_data_event(const std::vector<uint8_t> &data) {
 #if DAB_ENABLE_DIAGNOSTICS
@@ -3112,13 +3144,12 @@ void TunerHandler::background_packet_event(const std::vector<uint8_t> &data) {
 }
 #endif
 
-
 #if DAB_ENABLE_SPI
 void TunerHandler::spi_object_event(const MOTDecoder::Object &object) {
     if (!spi_worker.submit([this, object] {
             process_spi_object(object);
         },
-                           object.body.size())) {
+            object.body.size())) {
         spi_logger.warning("SPI work queue full; discarded MOT object");
     }
 }
@@ -3164,8 +3195,7 @@ void TunerHandler::process_spi_object(const MOTDecoder::Object &object) {
         object.mime_type,
         object.compression_type,
         object.profile_subset,
-        decode_status
-    };
+        decode_status};
     bool object_changed = false;
 
     {
@@ -3259,7 +3289,6 @@ void TunerHandler::process_spi_object(const MOTDecoder::Object &object) {
 }
 #endif
 
-
 #if DAB_ENABLE_SPI
 void TunerHandler::spi_object_removed_event(const uint16_t transport_id) {
     if (!spi_worker.submit([this, transport_id] {
@@ -3303,7 +3332,6 @@ void TunerHandler::process_spi_object_removed(const uint16_t transport_id) {
 }
 #endif
 
-
 #if DAB_ENABLE_SPI
 void TunerHandler::spi_update_event(const std::vector<SPIDecoder::ServiceInformation> &service_information, const std::vector<SPIDecoder::Programme> &programmes, const std::vector<SPIDecoder::ProgrammeGroup> &programme_groups) {
     bool changed = false;
@@ -3344,7 +3372,6 @@ void TunerHandler::spi_update_event(const std::vector<SPIDecoder::ServiceInforma
 }
 #endif
 
-
 #if DAB_ENABLE_JOURNALINE
 void TunerHandler::journaline_update_event(const JournalineDecoder::Status &status, const std::vector<JournalineDecoder::Object> &objects) {
     bool changed = false;
@@ -3369,7 +3396,6 @@ void TunerHandler::journaline_update_event(const JournalineDecoder::Status &stat
     }
 }
 #endif
-
 
 #if DAB_ENABLE_TPEG
 void TunerHandler::tpeg_update_event(const TPEGDecoder::Status &status, const std::vector<TPEGDecoder::ServiceIdentifier> &services) {
@@ -3400,7 +3426,6 @@ void TunerHandler::tpeg_update_event(const TPEGDecoder::Status &status, const st
 }
 #endif
 
-
 #if DAB_ENABLE_TPEG
 void TunerHandler::tpeg_frame_event(const TPEGDecoder::Frame &frame) {
     const std::lock_guard lock(state_mutex);
@@ -3414,7 +3439,6 @@ void TunerHandler::tpeg_frame_event(const TPEGDecoder::Frame &frame) {
     tpeg_frame_dirty = true;
 }
 #endif
-
 
 #if DAB_ENABLE_SLIDESHOW
 void TunerHandler::slideshow_object_event(const SlideShowDecoder::Slide &slide) {
@@ -3487,7 +3511,6 @@ void TunerHandler::slideshow_object_event(const SlideShowDecoder::Slide &slide) 
 }
 #endif
 
-
 #if DAB_ENABLE_SLIDESHOW
 void TunerHandler::slideshow_display_event(const SlideShowDecoder::Slide &slide) {
     std::string previous_path;
@@ -3535,7 +3558,6 @@ void TunerHandler::slideshow_display_event(const SlideShowDecoder::Slide &slide)
 }
 #endif
 
-
 #if DAB_ENABLE_SLIDESHOW
 void TunerHandler::slideshow_removed_event(const std::string &content_name) {
     std::string path;
@@ -3577,7 +3599,6 @@ void TunerHandler::slideshow_removed_event(const std::string &content_name) {
 }
 #endif
 
-
 #if DAB_ENABLE_SLIDESHOW
 void TunerHandler::reset_slideshow() {
     slideshow_decoder->reset();
@@ -3593,7 +3614,6 @@ void TunerHandler::reset_slideshow() {
 #endif
 }
 #endif
-
 
 #if DAB_ENABLE_SLIDESHOW
 void TunerHandler::select_slideshow_service(const uint16_t service_id) {
@@ -3612,7 +3632,6 @@ void TunerHandler::select_slideshow_service(const uint16_t service_id) {
 #endif
 }
 #endif
-
 
 #if DAB_ENABLE_SLIDESHOW && DAB_ENABLE_DIAGNOSTICS
 void TunerHandler::maybe_notify_slideshow_statistics() {
@@ -3638,7 +3657,6 @@ void TunerHandler::maybe_notify_slideshow_statistics() {
     }
 }
 #endif
-
 
 void TunerHandler::audio_text_event(const DynamicLabelDecoder::AudioText &audio_text) {
     {
@@ -3861,9 +3879,9 @@ void TunerHandler::service_component_data_event(const FICDecoder::ServiceCompone
         if (current_service_id != 0 && current_audio_component != 0xFF &&
             service_component_key == get_service_component_key(current_service_id, false, current_audio_component) &&
             (service_component.data_service || service_component.data || service_component.conditional_access ||
-             (service_component.type != 0 && service_component.type != 63) ||
-             service_component.subchannel != current_audio_service.subchannel.id ||
-             (service_component.type == 63) != current_audio_service.dab_plus)) {
+                (service_component.type != 0 && service_component.type != 63) ||
+                service_component.subchannel != current_audio_service.subchannel.id ||
+                (service_component.type == 63) != current_audio_service.dab_plus)) {
             current_service_id = 0;
             current_audio_component = 0xFF;
             audio_text = {};
@@ -3962,7 +3980,7 @@ void TunerHandler::service_component_removed_event(const uint64_t service_compon
 #endif
     }
 #else
-    (void) selected;
+    (void)selected;
 #endif
 
     notify_property_changes({"ServiceComponents"});
@@ -4073,7 +4091,6 @@ void TunerHandler::expire_emergency_warning() {
 }
 #endif
 
-
 void TunerHandler::date_time_data_event(const FICDecoder::DateTime &date_time) {
     {
         const std::lock_guard lock(state_mutex);
@@ -4088,7 +4105,9 @@ void TunerHandler::date_time_data_event(const FICDecoder::DateTime &date_time) {
         const sys_seconds timestamp = sys_days{day} + hours{date_time.hour} + minutes{date_time.minute} + seconds{date_time.second};
         const int64_t unix_time = timestamp.time_since_epoch().count();
 #if DAB_ENABLE_SPI
-        spi_worker.submit([this, unix_time] { spi_decoder->expire(unix_time); });
+        spi_worker.submit([this, unix_time] {
+            spi_decoder->expire(unix_time);
+        });
 #endif
 #if DAB_ENABLE_SLIDESHOW
         slideshow_decoder->update_time(unix_time);
@@ -4102,7 +4121,7 @@ void TunerHandler::date_time_data_event(const FICDecoder::DateTime &date_time) {
     notify_property_changes({"DateTime"});
 }
 
-bool TunerHandler::recover_hardware(const std::string &reason) {
+bool TunerHandler::recover_hardware(const std::string &reason, const bool resuming) {
 #if DAB_ENABLE_SCAN
     if (scan_active.load()) {
         return false;
@@ -4132,7 +4151,7 @@ bool TunerHandler::recover_hardware(const std::string &reason) {
         const std::lock_guard lock(state_mutex);
         const auto now = std::chrono::steady_clock::now();
 
-        if (!initialized || device_lost || now - last_recovery < RECOVERY_COOLDOWN) {
+        if (!initialized || device_lost || (!resuming && now - last_recovery < RECOVERY_COOLDOWN)) {
             return false;
         }
 
@@ -4199,10 +4218,14 @@ bool TunerHandler::recover_hardware(const std::string &reason) {
         }
 #endif
 
-        last_recovery = now;
+        if (!resuming) {
+            last_recovery = now;
 #if DAB_ENABLE_DIAGNOSTICS
-        hardware_status.recovery_attempts++;
-        hardware_status.recovery_reason = reason;
+            hardware_status.recovery_attempts++;
+            hardware_status.recovery_reason = reason;
+#endif
+        }
+#if DAB_ENABLE_DIAGNOSTICS
         hardware_status.recovering = true;
 #endif
     }
@@ -4210,7 +4233,11 @@ bool TunerHandler::recover_hardware(const std::string &reason) {
 #if DAB_ENABLE_DIAGNOSTICS
     notify_property_changes({"HardwareStatus"});
 #endif
-    logger.warning(std::format("Recovering tuner: {}", reason));
+    if (resuming) {
+        logger.info("Resuming tuner reception");
+    } else {
+        logger.warning(std::format("Recovering tuner: {}", reason));
+    }
     bool success = false;
     bool stream_state_reset = false;
     bool audio_restored = false;
@@ -4373,7 +4400,7 @@ bool TunerHandler::recover_hardware(const std::string &reason) {
         const std::lock_guard lock(state_mutex);
         hardware_status.recovering = false;
 
-        if (success) {
+        if (success && !resuming) {
             hardware_status.recovery_successes++;
         }
     }
@@ -4383,10 +4410,10 @@ bool TunerHandler::recover_hardware(const std::string &reason) {
 
     if (success) {
         transient_usb_errors = 0;
-        logger.info("Tuner recovery completed");
+        logger.info(resuming ? "Tuner reception resumed" : "Tuner recovery completed");
         notify_property_changes({"State", "SignalStatus", "AudioCodec", "DataApplication", "DataPathStatistics", "SlideShow", "SlideShowItems", "SlideShowStatistics", "DLS", "DLP", "JournalineRevision", "JournalineStatus", "TPEGRevision", "TPEGStatus"});
     } else {
-        logger.error("Tuner recovery failed");
+        logger.error(resuming ? "Tuner reception resume failed" : "Tuner recovery failed");
 
         if (stream_state_reset) {
             notify_property_changes({"State", "AudioCodec", "DataApplication", "DataPathStatistics", "SlideShow", "SlideShowItems", "SlideShowStatistics", "DLS", "DLP"});
@@ -4489,7 +4516,6 @@ void TunerHandler::queue_spi_service() {
 }
 #endif
 
-
 #if DAB_ENABLE_SPI
 void TunerHandler::try_select_pending_spi_service() {
 #if DAB_ENABLE_SCAN
@@ -4525,7 +4551,6 @@ void TunerHandler::try_select_pending_spi_service() {
     select_data_service(service_component.service_id, service_component.data_service, service_component.id, SPI_APPLICATION_TYPE, true);
 }
 #endif
-
 
 #if DAB_ENABLE_BACKGROUND_DATA
 void TunerHandler::update_background_data() {
@@ -4589,7 +4614,6 @@ void TunerHandler::update_background_data() {
 }
 #endif
 
-
 #if DAB_ENABLE_BACKGROUND_DATA
 bool TunerHandler::select_background_data(const FICDecoder::ServiceComponent &component, const uint16_t application_type, const bool manual) {
     if (!is_background_data_component(component, application_type)) {
@@ -4636,7 +4660,6 @@ bool TunerHandler::select_background_data(const FICDecoder::ServiceComponent &co
 }
 #endif
 
-
 #if DAB_ENABLE_BACKGROUND_DATA
 void TunerHandler::stop_background_data() {
     if (!background_data_active.exchange(false)) {
@@ -4660,7 +4683,6 @@ void TunerHandler::stop_background_data() {
     notify_property_changes({"DataApplication", "DataPathStatistics"});
 }
 #endif
-
 
 #if DAB_ENABLE_DATA_APPLICATIONS
 void TunerHandler::reset_data_service(const bool preserve_spi) {
@@ -4711,7 +4733,6 @@ void TunerHandler::reset_data_service(const bool preserve_spi) {
 }
 #endif
 
-
 #if DAB_ENABLE_DIAGNOSTICS && DAB_ENABLE_PACKET
 void TunerHandler::maybe_notify_data_path_statistics() {
     bool notify = false;
@@ -4732,7 +4753,6 @@ void TunerHandler::maybe_notify_data_path_statistics() {
     }
 }
 #endif
-
 
 #if DAB_ENABLE_SPI
 void TunerHandler::reset_spi() {
@@ -4763,7 +4783,6 @@ void TunerHandler::reset_spi() {
     });
 }
 #endif
-
 
 #if DAB_ENABLE_SPI && DAB_ENABLE_LOGO_CACHE
 void TunerHandler::load_cached_service_logos() {
@@ -4804,7 +4823,6 @@ void TunerHandler::load_cached_service_logos() {
     }
 }
 #endif
-
 
 #if DAB_ENABLE_SPI && DAB_ENABLE_LOGO_CACHE
 void TunerHandler::cache_service_logos(const std::string &content_name) {
@@ -4897,13 +4915,11 @@ void TunerHandler::cache_service_logos(const std::string &content_name) {
 }
 #endif
 
-
 #if DAB_ENABLE_JOURNALINE
 void TunerHandler::reset_journaline() {
     journaline_decoder->reset();
 }
 #endif
-
 
 #if DAB_ENABLE_TPEG
 void TunerHandler::reset_tpeg() {

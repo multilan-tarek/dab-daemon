@@ -68,20 +68,23 @@ std::vector<EnsembleCache::Ensemble> read_cache(const std::filesystem::path &pat
             ensemble.ensemble_id == 0 || !get_dab_channel_index(ensemble.frequency) || service_count > MAX_SERVICES) {
             return {};
         }
-        if (std::ranges::any_of(result, [&](const auto &entry) { return entry.frequency == ensemble.frequency; })) {
+        if (std::ranges::any_of(result, [&](const auto &entry) {
+                return entry.frequency == ensemble.frequency;
+            })) {
             return {};
         }
         for (size_t service_index = 0; service_index < service_count; service_index++) {
             FICDecoder::Service service;
             if (!read_number(input, service.id) || !read_number(input, service.ecc) || !read_number(input, service.subchannel.id) ||
                 !read_number(input, service.subchannel.start) || !read_number(input, service.subchannel.size) || !read_number(input, service.subchannel.bitrate) ||
-                !read_number(input, service.dab_plus) || !(input >> std::quoted(service.label) >> std::quoted(service.short_label) >>
-                std::quoted(service.subchannel.protection) >> std::quoted(service.language) >> std::quoted(service.pty)) ||
+                !read_number(input, service.dab_plus) || !(input >> std::quoted(service.label) >> std::quoted(service.short_label) >> std::quoted(service.subchannel.protection) >> std::quoted(service.language) >> std::quoted(service.pty)) ||
                 !read_strings(input, service.announcement_support) || !read_strings(input, service.announcements) ||
                 service.id == 0 || service.label.empty() || service.subchannel.id >= 64 || service.subchannel.bitrate == 0) {
                 return {};
             }
-            if (std::ranges::any_of(ensemble.services, [&](const auto &entry) { return entry.id == service.id; })) {
+            if (std::ranges::any_of(ensemble.services, [&](const auto &entry) {
+                    return entry.id == service.id;
+                })) {
                 return {};
             }
             ensemble.services.push_back(std::move(service));
@@ -102,12 +105,9 @@ bool write_cache(const std::filesystem::path &path, const std::vector<EnsembleCa
     std::ofstream output(temporary, std::ios::trunc);
     output << "DAB-ENSEMBLES-1 " << ensembles.size() << '\n';
     for (const auto &ensemble: ensembles) {
-        output << ensemble.frequency << ' ' << ensemble.ensemble_id << ' ' << unsigned(ensemble.ecc) << ' ' <<
-            std::quoted(ensemble.channel) << ' ' << std::quoted(ensemble.label) << ' ' << std::quoted(ensemble.short_label) << ' ' << ensemble.services.size() << '\n';
+        output << ensemble.frequency << ' ' << ensemble.ensemble_id << ' ' << unsigned(ensemble.ecc) << ' ' << std::quoted(ensemble.channel) << ' ' << std::quoted(ensemble.label) << ' ' << std::quoted(ensemble.short_label) << ' ' << ensemble.services.size() << '\n';
         for (const auto &service: ensemble.services) {
-            output << service.id << ' ' << unsigned(service.ecc) << ' ' << unsigned(service.subchannel.id) << ' ' << service.subchannel.start << ' ' <<
-                service.subchannel.size << ' ' << service.subchannel.bitrate << ' ' << service.dab_plus << ' ' << std::quoted(service.label) << ' ' <<
-                std::quoted(service.short_label) << ' ' << std::quoted(service.subchannel.protection) << ' ' << std::quoted(service.language) << ' ' << std::quoted(service.pty) << '\n';
+            output << service.id << ' ' << unsigned(service.ecc) << ' ' << unsigned(service.subchannel.id) << ' ' << service.subchannel.start << ' ' << service.subchannel.size << ' ' << service.subchannel.bitrate << ' ' << service.dab_plus << ' ' << std::quoted(service.label) << ' ' << std::quoted(service.short_label) << ' ' << std::quoted(service.subchannel.protection) << ' ' << std::quoted(service.language) << ' ' << std::quoted(service.pty) << '\n';
             write_strings(output, service.announcement_support);
             write_strings(output, service.announcements);
         }
@@ -173,15 +173,15 @@ bool EnsembleCache::update(Ensemble ensemble, const bool services_ready) {
         return false;
     }
     if (services_ready && (ensemble.ecc == 0 || std::ranges::any_of(ensemble.services, [](const FICDecoder::Service &service) {
-        return service.id == 0 || service.label.empty() || service.subchannel.id >= 64 || service.subchannel.bitrate == 0;
-    }))) {
+            return service.id == 0 || service.label.empty() || service.subchannel.id >= 64 || service.subchannel.bitrate == 0;
+        }))) {
         return false;
     }
     if (!services_ready) {
         ensemble.services.clear();
     }
     const std::lock_guard lock(state->mutex);
-    auto existing = std::ranges::find(state->ensembles, ensemble.frequency, &Ensemble::frequency);
+    const auto existing = std::ranges::find(state->ensembles, ensemble.frequency, &Ensemble::frequency);
     if (existing != state->ensembles.end()) {
         const bool same_identity = existing->ensemble_id == ensemble.ensemble_id && (existing->ecc == ensemble.ecc || ensemble.ecc == 0);
         if (same_identity) {

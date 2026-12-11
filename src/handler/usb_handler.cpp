@@ -88,12 +88,7 @@ int USBHandler::hotplug_callback(libusb_context *, libusb_device *device, const 
         return 0;
     }
 
-    const auto clean_device = Device({
-        desc.idVendor,
-        desc.idProduct,
-        bus,
-        address
-    });
+    const auto clean_device = Device({desc.idVendor, desc.idProduct, bus, address});
 
     // Device setup and teardown may use synchronous USB transfers or join the read thread.
     const std::lock_guard lock(object->pending_events_mutex);

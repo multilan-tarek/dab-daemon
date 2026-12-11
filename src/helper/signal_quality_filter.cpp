@@ -9,7 +9,16 @@ void SignalQualityFilter::reset() {
     smoothed_fic_crc_error_rate = 0;
 }
 
-SignalQualityFilter::Status SignalQualityFilter::update(const bool ofdm_lock, const bool fec_lock, const bool fec_sync, const bool msc_cer_valid, const uint8_t antenna_level, const uint32_t msc_cer, const bool fic_crc_error_rate_valid, const uint32_t fic_crc_error_rate) {
+SignalQualityFilter::Status SignalQualityFilter::update(
+    const bool ofdm_lock,
+    const bool fec_lock,
+    const bool fec_sync,
+    const bool msc_cer_valid,
+    const uint8_t antenna_level,
+    const uint32_t msc_cer,
+    const bool fic_crc_error_rate_valid,
+    const uint32_t fic_crc_error_rate
+) {
     Status status;
 
     if (!ofdm_lock || !fec_lock || !fec_sync) {

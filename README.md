@@ -29,24 +29,10 @@ cmake --build build --parallel
 
 ## Demo application
 
-Follow the [setup](docs/gui-setup.md), then start in a second terminal:
-
-```sh
-source .venv/bin/activate
-python tools/dabctl.py
-```
-
-Choose a channel, click `Tune channel`, then double-click a station in `Services`.
-
-[GUI guide](docs/gui-details.md)
+[Install and run the demo](docs/gui-setup.md), then follow the
+[GUI guide](docs/gui-details.md) for tuning, playback and diagnostics.
 
 ## D-Bus
 
-| Item | Value |
-| --- | --- |
-| Bus | Session bus |
-| Service | `de.multilan.dabdaemon` |
-| Manager | `/de/multilan/dabdaemon` |
-| Tuner | `/de/multilan/dabdaemon/tuner<id>` |
-
-[API reference](docs/dbus-api.md) · [Data types](docs/dbus-types.md)
+See the [API reference](docs/dbus-api.md) for session-bus access, commands
+and properties, and [data types](docs/dbus-types.md) for field layouts.

@@ -319,8 +319,7 @@ PacketDecoder::Statistics PacketDecoder::get_statistics() const {
         statistics_data_groups.load(std::memory_order_relaxed),
         statistics_continuity_errors.load(std::memory_order_relaxed),
         statistics_fec_frames.load(std::memory_order_relaxed),
-        statistics_fec_errors.load(std::memory_order_relaxed)
-    };
+        statistics_fec_errors.load(std::memory_order_relaxed)};
 }
 #endif
 
