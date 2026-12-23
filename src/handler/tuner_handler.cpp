@@ -279,7 +279,7 @@ bool is_background_data_component(const FICDecoder::ServiceComponent &component,
 }
 
 TunerHandler::TunerHandler(const int id, libusb_device_handle *device_handle, const RuntimeOptions &options)
-    : ensemble_cache(id, options.cache_directory),
+    : ensemble_cache(id, options.ensemble_cache_directory),
       receiver_priority(options.receiver_priority < 0 ? DAB_RECEIVER_REALTIME_PRIORITY : options.receiver_priority) {
     logger.set_id(id);
     fic_logger.set_id(id);
@@ -343,7 +343,10 @@ TunerHandler::TunerHandler(const int id, libusb_device_handle *device_handle, co
     this->spi_file = new SPIFile(id, options.runtime_directory);
 #endif
 #if DAB_ENABLE_SPI && DAB_ENABLE_LOGO_CACHE
-    this->logo_cache = new LogoCache(id, options.cache_directory.empty() ? "" : (std::filesystem::path(options.cache_directory) / "logos").string());
+    this->logo_cache = new LogoCache(id, options.logo_cache_directory, options.logo_cache_max_bytes);
+    spi_worker.submit([this] {
+        logo_cache->cleanup();
+    });
 #endif
 #if DAB_ENABLE_BACKGROUND_DATA
     this->helper = new TunerHelper(id, device_handle, partial(&TunerHandler::fic_data_event, this), partial(&TunerHandler::msc_data_event, this), partial(&TunerHandler::background_data_event, this));

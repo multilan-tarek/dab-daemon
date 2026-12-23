@@ -21,7 +21,9 @@ public:
         bool operator==(const Logo &other) const = default;
     };
 
-    explicit LogoCache(int tuner_id, const std::string &directory = "");
+    explicit LogoCache(int tuner_id, const std::string &directory = "", uintmax_t maximum_bytes = 32 * 1024 * 1024);
+
+    void cleanup() const;
 
     std::vector<Logo> load(uint8_t ecc, uint16_t ensemble_id) const;
 
@@ -29,9 +31,11 @@ public:
 
 private:
     std::string directory;
+    uintmax_t maximum_bytes;
+    mutable bool initialized = false;
     Logger logger{"LOGO-CACHE"};
 
-    void prune() const;
+    bool prune(uintmax_t reserved_bytes = 0) const;
 };
 
 #endif //LOGO_CACHE_H

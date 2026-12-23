@@ -21,7 +21,9 @@ See [Feature flags](#feature-flags) for optional components.
 | `--audio-buffer-kib 0..16384` | `0` (OS default) | Encoded AAC/MP2 FIFO capacity per tuner, in KiB |
 | `--receiver-priority 0..99` | Build setting, normally `0` | Receiver thread scheduling: `0` normal, `1..99` SCHED_RR |
 | `--runtime-dir PATH` | `/tmp/dab-daemon` | Root for tuner FIFOs, SlideShow and SPI files |
-| `--cache-dir PATH` | XDG/HOME cache | Root for `ensembles.cache` and `logos/` |
+| `--ensemble-cache-dir PATH` | XDG/HOME cache | Directory containing `ensembles.cache` |
+| `--logo-cache-dir PATH` | XDG/HOME cache, `logos/` | Independent station logo directory |
+| `--logo-cache-max-kib 0..1048576` | `32768` | Maximum cached image bytes in KiB; `0` disables logo caching |
 | `--debug` | Off | Diagnostic logging |
 | `--help` | — | Command-line help |
 
@@ -30,7 +32,15 @@ See [Feature flags](#feature-flags) for optional components.
 ```
 
 - Paths must be absolute.
-- Cache default: `$XDG_CACHE_HOME/dab-daemon` or `$HOME/.cache/dab-daemon`.
+- Database default: `$XDG_CACHE_HOME/dab-daemon` or `$HOME/.cache/dab-daemon`.
+- Logo default: the same default directory with `/logos`; setting the database path
+  does not change the logo path. Use persistent paths for both to retain them after reboot.
+- `--cache-dir` is replaced by the two directory options above.
+- Cleanup runs on the SPI worker when the cache starts and before writes. It
+  removes the oldest modified logos first and reserves room for each temporary
+  copy before writing. Filesystem metadata uses additional space. The 256-image
+  and 30-day age limits still apply; abandoned temporary files and empty cache
+  directories are removed. A logo larger than the total budget is not cached.
 - Tuner files: `<runtime-dir>/tuner-<id>/`.
 - FIFO resizing and realtime scheduling depend on OS limits and permissions;
   a denied request is logged and reception continues.

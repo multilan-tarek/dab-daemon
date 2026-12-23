@@ -26,11 +26,14 @@ int main(const int argc, char *argv[]) {
 
     if (options.help) {
         std::cout << "Usage: dab_deamon [--debug] [--audio-buffer-kib KIB] [--receiver-priority N]\n"
-                     "                  [--runtime-dir DIR] [--cache-dir DIR]\n"
+                     "                  [--runtime-dir DIR] [--ensemble-cache-dir DIR]\n"
+                     "                  [--logo-cache-dir DIR] [--logo-cache-max-kib KIB]\n"
                      "--audio-buffer-kib 0-16384: per-tuner encoded FIFO; 0 keeps the OS default.\n"
                      "--receiver-priority 0-99: receiver-only SCHED_RR; 0 disables it. Default: build setting.\n"
                      "--runtime-dir: absolute path for FIFOs, SlideShow and SPI; default /tmp/dab-daemon.\n"
-                     "--cache-dir: absolute cache root; default XDG_CACHE_HOME/dab-daemon or HOME/.cache/dab-daemon.\n"
+                     "--ensemble-cache-dir: absolute database directory; default XDG_CACHE_HOME/dab-daemon or HOME/.cache/dab-daemon.\n"
+                     "--logo-cache-dir: absolute logo directory; default XDG_CACHE_HOME/dab-daemon/logos or HOME/.cache/dab-daemon/logos.\n"
+                     "--logo-cache-max-kib 0-1048576: maximum cached image bytes in KiB; default 32768, 0 disables logo caching.\n"
                      "The OS may round or reject FIFO sizes; effective capacity is logged.\n";
         return 0;
     }

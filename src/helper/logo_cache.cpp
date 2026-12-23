@@ -10,13 +10,13 @@
 #include <mutex>
 
 namespace {
-constexpr size_t MAX_CACHE_BYTES = 32 * 1024 * 1024;
 constexpr size_t MAX_CACHE_LOGOS = 256;
 constexpr auto MAX_LOGO_AGE = std::chrono::hours(24 * 30);
 std::mutex cache_mutex;
 }
 
-LogoCache::LogoCache(const int tuner_id, const std::string &directory) {
+LogoCache::LogoCache(const int tuner_id, const std::string &directory, const uintmax_t maximum_bytes)
+    : maximum_bytes(maximum_bytes) {
     logger.set_id(tuner_id);
     this->directory = directory;
 
@@ -32,6 +32,14 @@ LogoCache::LogoCache(const int tuner_id, const std::string &directory) {
     }
 }
 
+void LogoCache::cleanup() const {
+    const std::lock_guard lock(cache_mutex);
+    initialized = prune();
+    if (!initialized) {
+        logger.warning("Could not clean station logo cache");
+    }
+}
+
 std::vector<LogoCache::Logo> LogoCache::load(const uint8_t ecc, const uint16_t ensemble_id) const {
     const std::lock_guard lock(cache_mutex);
     std::vector<Logo> result;
@@ -40,7 +48,7 @@ std::vector<LogoCache::Logo> LogoCache::load(const uint8_t ecc, const uint16_t e
         return result;
     }
 
-    prune();
+    initialized = prune();
     std::error_code error;
     const auto ensemble_directory = std::filesystem::path(directory) / std::format("{:02X}-{:04X}", ecc, ensemble_id);
     std::filesystem::directory_iterator iterator(ensemble_directory, error);
@@ -74,22 +82,22 @@ std::optional<LogoCache::Logo> LogoCache::store(const uint32_t service_id, const
         return std::nullopt;
     }
 
+    if (!initialized) {
+        initialized = prune();
+        if (!initialized) {
+            logger.warning("Could not prepare station logo cache");
+            return std::nullopt;
+        }
+    }
     const auto data = LogoHelper::read_image(path);
     const auto [size, extension] = LogoHelper::image_info(data);
 
-    if (size == 0) {
+    if (size == 0 || data.size() > maximum_bytes) {
         return std::nullopt;
     }
 
     std::error_code error;
     const auto ensemble_directory = std::filesystem::path(directory) / std::format("{:02X}-{:04X}", ecc, ensemble_id);
-    std::filesystem::create_directories(ensemble_directory, error);
-
-    if (error) {
-        logger.warning(std::format("Could not create logo cache: {}", error.message()));
-        return std::nullopt;
-    }
-
     const auto target = ensemble_directory / std::format("{:08X}.{}", service_id, extension);
 
     for (const std::string old_extension: {"png", "jpg"}) {
@@ -102,6 +110,18 @@ std::optional<LogoCache::Logo> LogoCache::store(const uint32_t service_id, const
         if (fresh && (old_size > size || (old_path == target && old_data == data))) {
             return Logo{service_id, ecc, ensemble_id, old_size, old_path.string(), old_type == "png" ? "image/png" : "image/jpeg", modified.time_since_epoch().count()};
         }
+    }
+
+    // Reserve room for the temporary copy before writing any new bytes.
+    if (!prune(data.size())) {
+        logger.warning("Could not reserve station logo cache space");
+        return std::nullopt;
+    }
+    std::filesystem::create_directories(ensemble_directory, error);
+
+    if (error) {
+        logger.warning(std::format("Could not create logo cache: {}", error.message()));
+        return std::nullopt;
     }
 
     const auto temporary = target.string() + ".tmp";
@@ -125,13 +145,21 @@ std::optional<LogoCache::Logo> LogoCache::store(const uint32_t service_id, const
 
     const auto old_path = ensemble_directory / std::format("{:08X}.{}", service_id, extension == "png" ? "jpg" : "png");
     std::filesystem::remove(old_path, error);
-    prune();
     logger.debug(std::format("Cached service 0x{:X}: {}", service_id, target.string()));
     const auto modified = std::filesystem::last_write_time(target, error);
     return Logo{service_id, ecc, ensemble_id, size, target.string(), extension == "png" ? "image/png" : "image/jpeg", modified.time_since_epoch().count()};
 }
 
-void LogoCache::prune() const {
+bool LogoCache::prune(const uintmax_t reserved_bytes) const {
+    if (directory.empty()) {
+        return true;
+    }
+    if (reserved_bytes > maximum_bytes) {
+        return false;
+    }
+    const auto budget = maximum_bytes - reserved_bytes;
+    const size_t count_limit = MAX_CACHE_LOGOS - (reserved_bytes != 0 ? 1 : 0);
+
     struct File {
         std::filesystem::path path;
         std::filesystem::file_time_type modified;
@@ -139,17 +167,37 @@ void LogoCache::prune() const {
     };
 
     std::vector<File> files;
+    std::vector<std::filesystem::path> directories;
     uintmax_t total = 0;
     std::error_code error;
     const auto now = std::filesystem::file_time_type::clock::now();
-    std::filesystem::recursive_directory_iterator iterator(directory, std::filesystem::directory_options::skip_permission_denied, error);
+    std::filesystem::recursive_directory_iterator iterator(directory, error);
 
     while (!error && iterator != std::filesystem::recursive_directory_iterator{}) {
         const auto path = iterator->path();
         iterator.increment(error);
+        if (error) {
+            return false;
+        }
 
-        if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(path, error)) || (path.extension() != ".png" && path.extension() != ".jpg")) {
-            error.clear();
+        const auto status = std::filesystem::symlink_status(path, error);
+        if (error) {
+            return false;
+        }
+        if (std::filesystem::is_directory(status)) {
+            directories.push_back(path);
+            continue;
+        }
+        if (!std::filesystem::is_regular_file(status)) {
+            continue;
+        }
+        if (path.extension() == ".tmp" && (path.stem().extension() == ".png" || path.stem().extension() == ".jpg")) {
+            if (!std::filesystem::remove(path, error) || error) {
+                return false;
+            }
+            continue;
+        }
+        if (path.extension() != ".png" && path.extension() != ".jpg") {
             continue;
         }
 
@@ -157,13 +205,13 @@ void LogoCache::prune() const {
         const auto modified = std::filesystem::last_write_time(path, error);
 
         if (error) {
-            error.clear();
-            continue;
+            return false;
         }
 
         if (size > LogoHelper::MAX_BYTES || now - modified >= MAX_LOGO_AGE) {
-            std::filesystem::remove(path, error);
-            error.clear();
+            if (!std::filesystem::remove(path, error) || error) {
+                return false;
+            }
             continue;
         }
 
@@ -171,11 +219,16 @@ void LogoCache::prune() const {
         total += size;
     }
 
-    std::ranges::sort(files, {}, &File::modified);
+    if (error && error != std::errc::no_such_file_or_directory) {
+        return false;
+    }
+    std::ranges::sort(files, [](const File &left, const File &right) {
+        return left.modified == right.modified ? left.path < right.path : left.modified < right.modified;
+    });
     size_t count = files.size();
 
     for (const auto &file: files) {
-        if (count <= MAX_CACHE_LOGOS && total <= MAX_CACHE_BYTES) {
+        if (count <= count_limit && total <= budget) {
             break;
         }
 
@@ -184,4 +237,12 @@ void LogoCache::prune() const {
             count--;
         }
     }
+    std::ranges::sort(directories);
+    for (auto entry = directories.rbegin(); entry != directories.rend(); ++entry) {
+        if (std::filesystem::is_empty(*entry, error)) {
+            std::filesystem::remove(*entry, error);
+        }
+        error.clear();
+    }
+    return count <= count_limit && total <= budget;
 }

@@ -40,10 +40,10 @@ void rejects(const std::initializer_list<std::string> arguments) {
 int main() {
     const auto defaults = parse({});
     check(defaults.audio_buffer_bytes == 0 && defaults.receiver_priority == -1);
-    check(defaults.runtime_directory == "/tmp/dab-daemon" && defaults.cache_directory.empty());
-    const auto configured = parse({"--audio-buffer-kib", "256", "--receiver-priority", "16", "--runtime-dir", "/run/example", "--cache-dir", "/data/cache", "--debug"});
+    check(defaults.runtime_directory == "/tmp/dab-daemon" && defaults.ensemble_cache_directory.empty() && defaults.logo_cache_directory.empty() && defaults.logo_cache_max_bytes == 32 * 1024 * 1024);
+    const auto configured = parse({"--audio-buffer-kib", "256", "--receiver-priority", "16", "--runtime-dir", "/run/example", "--ensemble-cache-dir", "/data/stations", "--logo-cache-dir", "/data/logos", "--logo-cache-max-kib", "2048", "--debug"});
     check(configured.audio_buffer_bytes == 262144 && configured.receiver_priority == 16 && configured.debug);
-    check(configured.runtime_directory == "/run/example" && configured.cache_directory == "/data/cache");
+    check(configured.runtime_directory == "/run/example" && configured.ensemble_cache_directory == "/data/stations" && configured.logo_cache_directory == "/data/logos" && configured.logo_cache_max_bytes == 2 * 1024 * 1024);
     check(parse({"--receiver-priority", "0"}).receiver_priority == 0);
     check(parse({"--receiver-priority", "99"}).receiver_priority == 99);
     check(parse({"--audio-buffer-kib", "16384"}).audio_buffer_bytes == 16777216);
@@ -55,9 +55,19 @@ int main() {
     rejects({"--audio-buffer-kib", "16385"});
     rejects({"--audio-buffer-kib", "99999999999999999"});
     rejects({"--runtime-dir", "relative"});
-    rejects({"--cache-dir", ""});
+    check(parse({"--logo-cache-max-kib", "0"}).logo_cache_max_bytes == 0);
+    check(parse({"--logo-cache-max-kib", "1048576"}).logo_cache_max_bytes == UINT64_C(1073741824));
+    rejects({"--ensemble-cache-dir", ""});
+    rejects({"--logo-cache-dir", "relative"});
+    rejects({"--logo-cache-dir"});
+    rejects({"--logo-cache-max-kib", "-1"});
+    rejects({"--logo-cache-max-kib", "1048577"});
+    rejects({"--logo-cache-max-kib", "4KiB"});
+    rejects({"--logo-cache-max-kib"});
+    rejects({"--cache-dir", "/tmp/cache"});
     rejects({"--runtime-dir"});
-    rejects({"--cache-dir", "/tmp/cache", "--cache-dir", "/tmp/other"});
+    rejects({"--ensemble-cache-dir", "/tmp/cache", "--ensemble-cache-dir", "/tmp/other"});
+    rejects({"--logo-cache-dir", "/tmp/logos", "--logo-cache-dir", "/tmp/other"});
     rejects({"--unknown"});
     return 0;
 }

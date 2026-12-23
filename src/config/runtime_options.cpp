@@ -50,7 +50,7 @@ RuntimeOptions parse_runtime_options(const int argc, char **argv) {
             continue;
         }
 
-        if (option != "--audio-buffer-kib" && option != "--receiver-priority" && option != "--runtime-dir" && option != "--cache-dir") {
+        if (option != "--audio-buffer-kib" && option != "--receiver-priority" && option != "--runtime-dir" && option != "--ensemble-cache-dir" && option != "--logo-cache-dir" && option != "--logo-cache-max-kib") {
             throw std::runtime_error("Unknown argument: " + option);
         }
 
@@ -66,8 +66,12 @@ RuntimeOptions parse_runtime_options(const int argc, char **argv) {
             options.receiver_priority = integer(value, 99, option);
         } else if (option == "--runtime-dir") {
             options.runtime_directory = directory(value, option);
+        } else if (option == "--ensemble-cache-dir") {
+            options.ensemble_cache_directory = directory(value, option);
+        } else if (option == "--logo-cache-dir") {
+            options.logo_cache_directory = directory(value, option);
         } else {
-            options.cache_directory = directory(value, option);
+            options.logo_cache_max_bytes = static_cast<uint64_t>(integer(value, 1048576, option)) * 1024;
         }
     }
 

@@ -123,6 +123,58 @@ void test_persistence(const std::filesystem::path &directory) {
     require(total <= 32 * 1024 * 1024, "Logo cache byte limit was not enforced");
 }
 
+uintmax_t cached_bytes(const std::filesystem::path &directory) {
+    uintmax_t total = 0;
+    if (!std::filesystem::exists(directory)) {
+        return total;
+    }
+    for (const auto &entry: std::filesystem::recursive_directory_iterator(directory)) {
+        if (entry.is_regular_file()) {
+            total += entry.file_size();
+        }
+    }
+    return total;
+}
+
+void test_configured_limit(const std::filesystem::path &directory) {
+    const auto source = directory / "limited-source.png";
+    const auto cache_directory = directory / "limited-cache";
+    write_png(source, 1, 1, 0);
+    const auto bytes = std::filesystem::file_size(source);
+    {
+        const LogoCache cache(0, cache_directory.string(), bytes * 3);
+        const auto first = cache.store(1, 0xE0, 0x10BC, source.string());
+        const auto second = cache.store(2, 0xE0, 0x10BC, source.string());
+        const auto third = cache.store(3, 0xE0, 0x10BC, source.string());
+        require(first && second && third, "Configured cache rejected images within its limit");
+        const auto now = std::filesystem::file_time_type::clock::now();
+        std::filesystem::last_write_time(first->path, now - std::chrono::hours(48));
+        std::filesystem::last_write_time(second->path, now - std::chrono::hours(24));
+        const auto fourth = cache.store(4, 0xE0, 0x10BC, source.string());
+        require(fourth && std::filesystem::exists(fourth->path), "Newly cached logo was immediately evicted");
+        require(!std::filesystem::exists(first->path) && std::filesystem::exists(second->path), "Cache did not evict the oldest logo first");
+        require(cached_bytes(cache_directory) <= bytes * 3, "Configured byte limit was exceeded");
+    }
+    const auto temporary = cache_directory / "E0-10BC/00000005.png.tmp";
+    std::filesystem::copy_file(source, temporary);
+    {
+        const LogoCache smaller(0, cache_directory.string(), bytes * 2);
+        smaller.cleanup();
+        require(!std::filesystem::exists(temporary), "Abandoned temporary image was not cleaned on startup");
+        require(cached_bytes(cache_directory) <= bytes * 2, "Reduced limit was not enforced on startup");
+        require(smaller.load(0xE0, 0x10BC).size() == 2, "Persistent logos were lost on cache recreation");
+    }
+    {
+        const LogoCache disabled(0, cache_directory.string(), 0);
+        require(disabled.load(0xE0, 0x10BC).empty() && cached_bytes(cache_directory) == 0, "Zero budget retained cached logo bytes");
+        require(std::filesystem::is_empty(cache_directory), "Empty ensemble directories accumulated after cleanup");
+        require(!disabled.store(5, 0xE0, 0x10BC, source.string()), "Zero budget still cached logos");
+    }
+    const auto undersized = directory / "undersized-cache";
+    const LogoCache small(0, undersized.string(), bytes - 1);
+    require(!small.store(6, 0xE0, 0x10BC, source.string()) && cached_bytes(undersized) == 0, "Single image exceeded the total cache budget");
+}
+
 void test_logo_identity() {
     require(LogoHelper::matches_service("d210_Dlf_128x128.png", 0xD210, "Dlf", "Dlf"), "Broadcast station logo name was not recognized");
     require(LogoHelper::matches_service("d220_Dlf_Kult_128x128.png", 0xD220, "Dlf Kultur", "Dlf Kult"), "A short service label did not match its logo");
@@ -143,6 +195,7 @@ int main() {
     try {
         test_persistence(directory);
         test_logo_identity();
+        test_configured_limit(directory);
         std::filesystem::remove_all(directory);
         std::cout << "Station logo cache tests passed\n";
         return 0;
